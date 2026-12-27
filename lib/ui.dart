@@ -12,9 +12,10 @@ import 'theme.dart';
 const mint = FixturelyTokens.mint;
 
 class Backdrop extends StatelessWidget {
-  const Backdrop({super.key, required this.child});
+  const Backdrop({super.key, required this.child, this.forceDark = false});
   final Widget child;
-  Widget orb(Alignment a, Color c) => Align(
+  final bool forceDark;
+  Widget orb(Alignment a, Color c, double opacity) => Align(
     alignment: a,
     child: Container(
       width: 340,
@@ -22,22 +23,29 @@ class Backdrop extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: RadialGradient(
-          colors: [c.withValues(alpha: .34), c.withValues(alpha: 0)],
+          colors: [
+            c.withValues(alpha: opacity),
+            c.withValues(alpha: 0),
+          ],
         ),
       ),
     ),
   );
   @override
-  Widget build(BuildContext context) => Container(
-    color: FixturelyTokens.navy,
-    child: Stack(
-      children: [
-        orb(const Alignment(-1.5, -.9), FixturelyTokens.mint),
-        orb(const Alignment(1.5, .65), FixturelyTokens.blue),
-        child,
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final dark = forceDark || Theme.of(context).brightness == Brightness.dark;
+    final opacity = dark ? .34 : .12;
+    return Container(
+      color: dark ? FixturelyTokens.navy : FixturelyTokens.lightCanvas,
+      child: Stack(
+        children: [
+          orb(const Alignment(-1.5, -.9), FixturelyTokens.mint, opacity),
+          orb(const Alignment(1.5, .65), FixturelyTokens.blue, opacity),
+          child,
+        ],
+      ),
+    );
+  }
 }
 
 class StartupScreen extends StatelessWidget {
@@ -59,6 +67,7 @@ class StartupScreen extends StatelessWidget {
     final value = progress.clamp(0.0, 1.0).toDouble();
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     return Backdrop(
+      forceDark: true,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: Center(
@@ -87,16 +96,14 @@ class StartupScreen extends StatelessWidget {
                       child: Center(
                         child: Image.asset(
                           'assets/branding/fixturely_wordmark.png',
-                          width: 340,
-                          height: 114,
+                          width: 220,
+                          height: 74,
                           fit: BoxFit.contain,
                           semanticLabel: 'Fixturely',
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    _StartupSkeleton(animate: !reduceMotion),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 32),
                     AnimatedSwitcher(
                       duration: reduceMotion
                           ? Duration.zero
@@ -151,118 +158,6 @@ class StartupScreen extends StatelessWidget {
   }
 }
 
-class _StartupSkeleton extends StatefulWidget {
-  const _StartupSkeleton({required this.animate});
-
-  final bool animate;
-
-  @override
-  State<_StartupSkeleton> createState() => _StartupSkeletonState();
-}
-
-class _StartupSkeletonState extends State<_StartupSkeleton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1250),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.animate) unawaited(_controller.repeat());
-  }
-
-  @override
-  void didUpdateWidget(covariant _StartupSkeleton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.animate == oldWidget.animate) return;
-    if (widget.animate) {
-      unawaited(_controller.repeat());
-    } else {
-      _controller.stop();
-      _controller.value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _controller,
-    builder: (context, child) => ShaderMask(
-      blendMode: BlendMode.srcATop,
-      shaderCallback: (bounds) => LinearGradient(
-        begin: Alignment(-1 + 2 * _controller.value, 0),
-        end: Alignment(1 + 2 * _controller.value, 0),
-        colors: const [Color(0xFF172A39), Color(0xFF294151), Color(0xFF172A39)],
-      ).createShader(bounds),
-      child: child,
-    ),
-    child: Column(
-      children: [
-        for (var index = 0; index < 3; index++) ...[
-          if (index > 0) const SizedBox(height: 12),
-          Container(
-            height: 104,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF172A39),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white.withValues(alpha: .08)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _skeletonBar(.34, 10),
-                Row(
-                  children: [
-                    _skeletonCircle(30),
-                    const SizedBox(width: 10),
-                    Expanded(child: _skeletonBar(.42, 14)),
-                  ],
-                ),
-                Row(
-                  children: [
-                    _skeletonCircle(30),
-                    const SizedBox(width: 10),
-                    Expanded(child: _skeletonBar(.56, 14)),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ],
-    ),
-  );
-
-  Widget _skeletonBar(double fraction, double height) => FractionallySizedBox(
-    widthFactor: fraction,
-    child: Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .14),
-        borderRadius: BorderRadius.circular(height),
-      ),
-    ),
-  );
-
-  Widget _skeletonCircle(double size) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: .14),
-      shape: BoxShape.circle,
-    ),
-  );
-}
-
 class _ProgressPercent extends StatelessWidget {
   const _ProgressPercent(this.value);
 
@@ -305,19 +200,34 @@ class Glass extends StatelessWidget {
   final Widget child;
   final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(FixturelyTokens.radiusPanel),
-      child: Material(
-        color: FixturelyTokens.surface.withValues(alpha: .92),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(FixturelyTokens.radiusPanel),
-          side: BorderSide(color: Colors.white.withValues(alpha: .14)),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(16), child: child),
+  Widget build(BuildContext context) => Theme(
+    data: Theme.of(context).copyWith(
+      brightness: Brightness.dark,
+      colorScheme: const ColorScheme.dark(
+        primary: FixturelyTokens.mint,
+        secondary: FixturelyTokens.blue,
+        surface: FixturelyTokens.surface,
+        onPrimary: FixturelyTokens.navy,
+        onSecondary: FixturelyTokens.navy,
+        onSurface: Colors.white,
+      ),
+      textTheme: Theme.of(context).textTheme
+          .apply(bodyColor: Colors.white, displayColor: Colors.white),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(FixturelyTokens.radiusPanel),
+        child: Material(
+          color: FixturelyTokens.surface.withValues(alpha: .92),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(FixturelyTokens.radiusPanel),
+            side: BorderSide(color: Colors.white.withValues(alpha: .14)),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(padding: const EdgeInsets.all(16), child: child),
+          ),
         ),
       ),
     ),
@@ -874,7 +784,10 @@ class MatchSections extends StatelessWidget {
               ? 'Belum ada hasil pertandingan.'
               : 'Tidak ada pertandingan pada periode ini.',
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white70),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurface
+                .withValues(alpha: .72),
+          ),
         ),
       );
     }
@@ -898,6 +811,7 @@ class _MatchSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.of(context).disableAnimations;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final duration = reduceMotion
         ? Duration.zero
         : const Duration(milliseconds: 180);
@@ -921,12 +835,15 @@ class _MatchSection extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: live
                         ? const Color(0x33FF716B)
-                        : Colors.white.withValues(alpha: .08),
+                        : (dark ? Colors.white : FixturelyTokens.navy)
+                              .withValues(alpha: .08),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: _CountTicker(
                     games.length,
-                    color: live ? const Color(0xFFFF9994) : Colors.white70,
+                    color: live
+                        ? const Color(0xFFFF9994)
+                        : (dark ? Colors.white70 : FixturelyTokens.lightMuted),
                   ),
                 ),
               ],

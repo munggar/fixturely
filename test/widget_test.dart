@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fixturely/api.dart';
 import 'package:fixturely/main.dart';
 import 'package:fixturely/notif.dart';
+import 'package:fixturely/theme.dart';
 import 'package:fixturely/ui.dart';
 
 void main() {
@@ -206,6 +207,30 @@ void main() {
     expect(sameTeam('Manchester City', 'Manchester United'), isFalse);
   });
 
+  test('favorite fixtures are filtered by saved team identity', () {
+    final games = [
+      Game(
+        'PL',
+        DateTime(2026, 12, 28, 3),
+        'Manchester City',
+        'Arsenal',
+        St.upcoming,
+        source: 'test',
+      ),
+      Game(
+        'PL',
+        DateTime(2026, 12, 28, 5),
+        'Newcastle United',
+        'Brighton',
+        St.upcoming,
+        source: 'test',
+      ),
+    ];
+
+    expect(favoriteFixtures(games, {'Man City'}), [games.first]);
+    expect(favoriteFixtures(games, {}), isEmpty);
+  });
+
   test(
     'favorite toggle updates and persists aliases without duplicates',
     () async {
@@ -375,6 +400,80 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: Home()));
     expect(find.bySemanticsLabel('Fixturely'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations,
+      hasLength(5),
+    );
+  });
+
+  testWidgets('settings tab changes between dark and light themes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(home: Home(initialResult: Result(const [], const []))),
+    );
+    await tester.pump();
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations,
+      hasLength(5),
+    );
+
+    await tester.tap(find.text('Pengaturan').first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-page')), findsOneWidget);
+    expect(find.text('Tema gelap sedang aktif'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('theme-mode-switch')));
+    await tester.pumpAndSettle();
+    expect(find.text('Tema terang sedang aktif'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('favorites tab shows its empty state', (tester) async {
+    tester.view.physicalSize = const Size(320, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(() => favs.value = {});
+
+    favs.value = {};
+    await tester.pumpWidget(
+      MaterialApp(home: Home(initialResult: Result(const [], const []))),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Favorit').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Belum ada tim favorit'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('navigation selected labels and icons use green in both themes', () {
+    final dark = fixturelyTheme(brightness: Brightness.dark);
+    final light = fixturelyTheme(brightness: Brightness.light);
+    final selected = {WidgetState.selected};
+
+    expect(
+      dark.navigationBarTheme.labelTextStyle?.resolve(selected)?.color,
+      FixturelyTokens.mint,
+    );
+    expect(
+      dark.navigationBarTheme.iconTheme?.resolve(selected)?.color,
+      FixturelyTokens.mint,
+    );
+    expect(
+      light.navigationBarTheme.labelTextStyle?.resolve(selected)?.color,
+      FixturelyTokens.lightMint,
+    );
+    expect(
+      light.navigationBarTheme.iconTheme?.resolve(selected)?.color,
+      FixturelyTokens.lightMint,
+    );
   });
 
   testWidgets('Fixturely wordmark loads on the startup screen', (tester) async {
@@ -395,6 +494,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.bySemanticsLabel('Fixturely'), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
+    expect(tester.getSize(find.byType(Image)).width, 220);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('42%'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
