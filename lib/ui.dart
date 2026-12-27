@@ -71,87 +71,95 @@ class StartupScreen extends StatelessWidget {
       forceDark: true,
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TweenAnimationBuilder<double>(
-                      tween: Tween<double>(
-                        begin: reduceMotion ? 1 : .94,
-                        end: 1,
-                      ),
-                      duration: reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 480),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, scale, child) => Opacity(
-                        opacity: scale,
-                        child: Transform.scale(scale: scale, child: child),
-                      ),
-                      child: Center(
-                        child: Image.asset(
-                          'assets/branding/fixturely_wordmark.png',
-                          width: 220,
-                          height: 74,
-                          fit: BoxFit.contain,
-                          semanticLabel: 'Fixturely',
-                        ),
-                      ),
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final logoWidth = math.min(156.0, constraints.maxWidth - 40);
+              final sectionGap = constraints.maxHeight < 520 ? 16.0 : 22.0;
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 16,
                     ),
-                    const SizedBox(height: 32),
-                    AnimatedSwitcher(
-                      duration: reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 180),
-                      switchInCurve: Curves.easeOutCubic,
-                      child: Text(
-                        message,
-                        key: ValueKey(message),
-                        textAlign: TextAlign.center,
-                        semanticsLabel: message,
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: LinearProgressIndicator(
-                              value: value,
-                              minHeight: 8,
-                              backgroundColor: Colors.white.withValues(
-                                alpha: .1,
-                              ),
-                              valueColor: const AlwaysStoppedAnimation<Color>(
-                                mint,
-                              ),
+                        TweenAnimationBuilder<double>(
+                          tween: Tween<double>(
+                            begin: reduceMotion ? 1 : .94,
+                            end: 1,
+                          ),
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 480),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, scale, child) => Opacity(
+                            opacity: scale,
+                            child: Transform.scale(scale: scale, child: child),
+                          ),
+                          child: Center(
+                            child: Image.asset(
+                              'assets/branding/fixturely_wordmark.png',
+                              width: logoWidth,
+                              height: logoWidth / 3,
+                              fit: BoxFit.contain,
+                              semanticLabel: 'Fixturely',
                             ),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        _ProgressPercent((value * 100).round()),
+                        SizedBox(height: sectionGap),
+                        AnimatedSwitcher(
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 180),
+                          switchInCurve: Curves.easeOutCubic,
+                          child: Text(
+                            message,
+                            key: ValueKey(message),
+                            textAlign: TextAlign.center,
+                            semanticsLabel: message,
+                            style: const TextStyle(color: Colors.white70),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: LinearProgressIndicator(
+                                  value: value,
+                                  minHeight: 8,
+                                  backgroundColor: Colors.white.withValues(
+                                    alpha: .1,
+                                  ),
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(mint),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            _ProgressPercent((value * 100).round()),
+                          ],
+                        ),
+                        if (failed) ...[
+                          const SizedBox(height: 16),
+                          FilledButton.icon(
+                            onPressed: onRetry,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Coba lagi'),
+                          ),
+                        ],
                       ],
                     ),
-                    if (failed) ...[
-                      const SizedBox(height: 18),
-                      FilledButton.icon(
-                        onPressed: onRetry,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Coba lagi'),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
@@ -731,11 +739,19 @@ class _FloatingMatchNavigationState extends State<FloatingMatchNavigation>
   late final AnimationController _controller;
   late int _fromIndex;
 
-  static const _labels = ['Selesai', 'Sedang Berlangsung', 'Akan Datang'];
+  static const _labels = [
+    'Beranda',
+    'Hasil',
+    'Jadwal',
+    'Favorit',
+    'Pengaturan',
+  ];
   static const _icons = [
-    (Icons.check_circle_outline, Icons.check_circle),
-    (Icons.sports_soccer, Icons.sports_soccer),
-    (Icons.schedule_outlined, Icons.schedule),
+    (Icons.home_outlined, Icons.home_rounded),
+    (Icons.scoreboard_outlined, Icons.scoreboard_rounded),
+    (Icons.event_outlined, Icons.event_rounded),
+    (Icons.favorite_border_rounded, Icons.favorite_rounded),
+    (Icons.settings_outlined, Icons.settings_rounded),
   ];
 
   @override
@@ -900,7 +916,11 @@ class _FloatingMatchNavigationState extends State<FloatingMatchNavigation>
                                 index++
                               )
                                 Expanded(
-                                  child: _navigationItem(index, reduceMotion),
+                                  child: _navigationItem(
+                                    index,
+                                    reduceMotion,
+                                    itemWidth,
+                                  ),
                                 ),
                             ],
                           ),
@@ -917,7 +937,7 @@ class _FloatingMatchNavigationState extends State<FloatingMatchNavigation>
     );
   }
 
-  Widget _navigationItem(int index, bool reduceMotion) {
+  Widget _navigationItem(int index, bool reduceMotion, double itemWidth) {
     final selected = widget.selectedIndex == index;
     return Semantics(
       button: true,
@@ -952,12 +972,12 @@ class _FloatingMatchNavigationState extends State<FloatingMatchNavigation>
                     children: [
                       Icon(
                         selected ? _icons[index].$2 : _icons[index].$1,
-                        size: 22,
+                        size: itemWidth < 62 ? 20 : 22,
                         color: selected
                             ? FixturelyTokens.mint
                             : Colors.white.withValues(alpha: .72),
                       ),
-                      if (index == 1 && widget.liveMatchAvailable)
+                      if (index == 0 && widget.liveMatchAvailable)
                         const Positioned(
                           top: 0,
                           right: 0,
@@ -970,27 +990,29 @@ class _FloatingMatchNavigationState extends State<FloatingMatchNavigation>
                 ),
               ),
               const SizedBox(height: 3),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: AnimatedDefaultTextStyle(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 160),
-                  curve: Curves.easeOut,
-                  style: TextStyle(
-                    color: selected
-                        ? FixturelyTokens.mint
-                        : Colors.white.withValues(alpha: .72),
-                    fontSize: 10.5,
-                    height: 1,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                  child: Text(
-                    _labels[index],
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
+              SizedBox(
+                width: itemWidth - 8,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: AnimatedDefaultTextStyle(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 160),
+                    curve: Curves.easeOut,
+                    style: TextStyle(
+                      color: selected
+                          ? FixturelyTokens.mint
+                          : Colors.white.withValues(alpha: .72),
+                      fontSize: itemWidth < 62 ? 9.5 : 10.5,
+                      height: 1,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                    child: Text(
+                      _labels[index],
+                      maxLines: 1,
+                      softWrap: false,
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 ),
               ),
@@ -1184,7 +1206,7 @@ class MatchSections extends StatelessWidget {
     final postponed = matches.where((game) => game.st == St.off).toList();
     final sections = <Widget>[];
 
-    if (tab == 3 && liveToday.isNotEmpty) {
+    if ((tab == 0 || tab == 3) && liveToday.isNotEmpty) {
       sections.add(
         _MatchSection(
           title: 'Live hari ini',
@@ -1197,25 +1219,12 @@ class MatchSections extends StatelessWidget {
       );
     }
 
-    if (tab == 0) {
+    if (tab == 1) {
       if (finished.isNotEmpty) {
         sections.add(
           _MatchSection(
-            title: 'Sudah dimainkan',
+            title: 'Hasil pertandingan',
             games: finished,
-            stackedCards: stackedCards,
-            onStackedCardsChanged: onStackedCardsChanged,
-          ),
-        );
-      }
-    } else if (tab == 1) {
-      final liveForSection = tab == 3 ? liveOutsideFeatured : live;
-      if (liveForSection.isNotEmpty) {
-        sections.add(
-          _MatchSection(
-            title: 'Sedang berlangsung',
-            games: liveForSection,
-            live: true,
             stackedCards: stackedCards,
             onStackedCardsChanged: onStackedCardsChanged,
           ),
@@ -1291,10 +1300,11 @@ class MatchSections extends StatelessWidget {
         padding: const EdgeInsets.only(top: 24),
         child: Text(
           switch (tab) {
-            0 => 'Belum ada hasil pertandingan.',
-            1 => 'Tidak ada pertandingan yang sedang berlangsung.',
+            0 => 'Belum ada pertandingan hari ini.',
+            1 => 'Belum ada hasil pertandingan.',
             2 => 'Belum ada jadwal pertandingan.',
-            _ => 'Tidak ada pertandingan favorit pada periode ini.',
+            3 => 'Tidak ada pertandingan favorit pada periode ini.',
+            _ => 'Pertandingan tidak tersedia.',
           },
           textAlign: TextAlign.center,
           style: TextStyle(

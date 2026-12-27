@@ -502,14 +502,16 @@ void main() {
       tester
           .widget<FloatingMatchNavigation>(find.byType(FloatingMatchNavigation))
           .selectedIndex,
-      1,
+      0,
     );
-    expect(find.text('Selesai'), findsOneWidget);
-    expect(find.text('Sedang Berlangsung'), findsOneWidget);
-    expect(find.text('Akan Datang'), findsOneWidget);
+    expect(find.text('Beranda'), findsOneWidget);
+    expect(find.text('Hasil'), findsOneWidget);
+    expect(find.text('Jadwal'), findsOneWidget);
+    expect(find.text('Favorit'), findsOneWidget);
+    expect(find.text('Pengaturan'), findsOneWidget);
   });
 
-  testWidgets('liquid navigation moves between three tabs at phone widths', (
+  testWidgets('liquid navigation fits five tabs at phone and tablet widths', (
     tester,
   ) async {
     addTearDown(tester.view.resetPhysicalSize);
@@ -530,24 +532,28 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('Selesai'), findsOneWidget, reason: '$width px');
-      expect(
-        find.text('Sedang Berlangsung'),
-        findsOneWidget,
-        reason: '$width px',
-      );
-      expect(find.text('Akan Datang'), findsOneWidget, reason: '$width px');
+      for (final label in const [
+        'Beranda',
+        'Hasil',
+        'Jadwal',
+        'Favorit',
+        'Pengaturan',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: '$width px');
+      }
       expect(tester.takeException(), isNull, reason: '$width px');
     }
   });
 
-  testWidgets('home tabs show finished, live and upcoming games separately', (
+  testWidgets('five navigation destinations open their matching pages', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    favs.value = {};
+    addTearDown(() => favs.value = {});
     final today = jakartaNow();
     final games = [
       Game(
@@ -585,9 +591,10 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 160));
     expect(find.text('Live Home'), findsOneWidget);
-    expect(find.text('Finished Home'), findsNothing);
+    expect(find.text('Finished Home'), findsOneWidget);
+    expect(find.text('Upcoming Home'), findsOneWidget);
 
-    await tester.tap(find.text('Selesai'));
+    await tester.tap(find.text('Hasil'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Finished Home'), findsOneWidget);
     expect(find.text('Live Home'), findsNothing);
@@ -595,13 +602,20 @@ void main() {
       tester
           .widget<FloatingMatchNavigation>(find.byType(FloatingMatchNavigation))
           .selectedIndex,
-      0,
+      1,
     );
 
-    await tester.tap(find.text('Akan Datang'));
+    await tester.tap(find.text('Jadwal'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Upcoming Home'), findsOneWidget);
     expect(find.text('Finished Home'), findsNothing);
+    await tester.tap(find.text('Favorit'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(FloatingMatchNavigation), findsOneWidget);
+    expect(find.text('Belum ada tim favorit'), findsOneWidget);
+    await tester.tap(find.text('Pengaturan'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('settings-page')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -616,7 +630,7 @@ void main() {
         child: MaterialApp(
           home: Scaffold(
             bottomNavigationBar: FloatingMatchNavigation(
-              selectedIndex: 1,
+              selectedIndex: 0,
               liveMatchAvailable: live,
               onSelected: (_) {},
             ),
@@ -688,9 +702,7 @@ void main() {
       MaterialApp(home: Home(initialResult: Result(const [], const []))),
     );
     await tester.pump();
-    await tester.tap(find.byTooltip('Menu lainnya'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Pengaturan').last);
+    await tester.tap(find.text('Pengaturan'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-page')), findsOneWidget);
     expect(find.text('Tema gelap sedang aktif'), findsOneWidget);
@@ -728,8 +740,6 @@ void main() {
       MaterialApp(home: Home(initialResult: Result([game], const []))),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Akan Datang'));
-    await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('normal:${game.key}')), findsOneWidget);
     expect(find.byKey(const ValueKey('interactive-match-card')), findsNothing);
     expect(find.text(ymd(day)), findsOneWidget);
@@ -748,9 +758,7 @@ void main() {
       MaterialApp(home: Home(initialResult: Result(const [], const []))),
     );
     await tester.pump();
-    await tester.tap(find.byTooltip('Menu lainnya'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Favorit').last);
+    await tester.tap(find.text('Favorit'));
     await tester.pumpAndSettle();
 
     expect(find.text('Belum ada tim favorit'), findsOneWidget);
@@ -852,7 +860,7 @@ void main() {
   });
 
   testWidgets('Fixturely wordmark loads on the startup screen', (tester) async {
-    tester.view.physicalSize = const Size(320, 720);
+    tester.view.physicalSize = const Size(320, 480);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -869,9 +877,35 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.bySemanticsLabel('Fixturely'), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
-    expect(tester.getSize(find.byType(Image)).width, 220);
+    expect(tester.getSize(find.byType(Image)).width, 156);
+    expect(find.byType(SingleChildScrollView), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.text('42%'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Home remains usable when startup has no provider data', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Home(
+          initialResult: Result(const [], const ['API sedang offline']),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(FloatingMatchNavigation), findsOneWidget);
+    expect(find.byTooltip('Muat ulang pertandingan'), findsOneWidget);
+    expect(
+      find.text('Sebagian sumber data sedang tidak tersedia.'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -1451,10 +1485,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Live hari ini'), findsNothing);
-    expect(find.text('Live Home'), findsNothing);
+    expect(find.text('Live hari ini'), findsOneWidget);
+    expect(find.text('Live Home'), findsOneWidget);
     expect(find.text('Finished Home'), findsOneWidget);
-    expect(find.text('Upcoming Home'), findsNothing);
+    expect(find.text('Upcoming Home'), findsOneWidget);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1466,8 +1500,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Live Home'), findsOneWidget);
-    expect(find.text('Finished Home'), findsNothing);
+    expect(find.text('Live Home'), findsNothing);
+    expect(find.text('Finished Home'), findsOneWidget);
     expect(find.text('Upcoming Home'), findsNothing);
 
     await tester.pumpWidget(
@@ -1482,6 +1516,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Upcoming Home'), findsOneWidget);
     expect(find.text('Live Home'), findsNothing);
+    expect(find.text('Finished Home'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1650,7 +1685,7 @@ void main() {
       tester
           .widget<FloatingMatchNavigation>(find.byType(FloatingMatchNavigation))
           .selectedIndex,
-      1,
+      0,
     );
 
     tester.view.physicalSize = const Size(1280, 900);
@@ -1658,6 +1693,10 @@ void main() {
     await tester.pump();
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(FloatingMatchNavigation), findsNothing);
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).destinations,
+      hasLength(5),
+    );
     expect(tester.takeException(), isNull);
   });
 }

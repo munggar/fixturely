@@ -45,8 +45,8 @@ void main() {
               actions: [
                 IconButton(
                   onPressed: () {},
-                  tooltip: 'Menu lainnya',
-                  icon: const Icon(Icons.more_vert_rounded),
+                  tooltip: 'Muat ulang pertandingan',
+                  icon: const Icon(Icons.refresh_rounded),
                 ),
               ],
             ),
@@ -72,7 +72,7 @@ void main() {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
                     children: [
-                      MatchSections(games: [game], tab: 1, league: null),
+                      MatchSections(games: [game], tab: 0, league: null),
                     ],
                   ),
                 ),
@@ -83,7 +83,7 @@ void main() {
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: FloatingMatchNavigation(
-                  selectedIndex: 1,
+                  selectedIndex: 0,
                   liveMatchAvailable: false,
                   onSelected: (_) {},
                 ),

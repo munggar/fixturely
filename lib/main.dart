@@ -97,7 +97,7 @@ class _FixturelyAppState extends State<FixturelyApp> {
       _setProgress(attempt, .1, 'Menyiapkan notifikasi');
       if (!_notificationsReady) {
         try {
-          await initNotif();
+          await initNotif().timeout(const Duration(seconds: 4));
         } catch (error, stackTrace) {
           FlutterError.reportError(
             FlutterErrorDetails(
@@ -111,6 +111,7 @@ class _FixturelyAppState extends State<FixturelyApp> {
         }
       }
       _setProgress(attempt, .14, 'Mengambil jadwal pertandingan');
+      _setProgress(attempt, .16, 'Menghubungi penyedia pertandingan');
       final range = MatchDateFilter.all.resolve(tab: 0);
       final result = await fetchGames(
         range.$1,
@@ -123,21 +124,25 @@ class _FixturelyAppState extends State<FixturelyApp> {
             'Memuat data $source ($completed/$total)',
           );
         },
-      );
+      ).timeout(const Duration(seconds: 20));
       if (!mounted || attempt != _attempt) return;
-      if (result.successfulSources == 0 || result.games.isEmpty) {
+      if (result.successfulSources == 0 && result.games.isEmpty) {
+        final errors = result.errors.isEmpty
+            ? const ['Sumber data pertandingan belum tersedia.']
+            : result.errors;
         setState(() {
-          _progress = .94;
-          _message = result.successfulSources == 0
-              ? 'Data pertandingan gagal dimuat'
-              : 'Menunggu data pertandingan tersedia';
-          _failed = true;
+          _progress = 1;
+          _message = 'Data belum tersedia · aplikasi tetap dibuka';
+          _initialResult = Result(const [], errors);
+          _failed = false;
         });
         return;
       }
       setState(() {
         _progress = .98;
-        _message = 'Menampilkan jadwal';
+        _message = result.games.isEmpty
+            ? 'Belum ada pertandingan untuk ditampilkan'
+            : 'Menampilkan jadwal';
         _initialResult = result;
       });
       await WidgetsBinding.instance.endOfFrame;
@@ -153,9 +158,10 @@ class _FixturelyAppState extends State<FixturelyApp> {
         ),
       );
       setState(() {
-        _progress = .94;
-        _message = 'Data belum siap. Periksa koneksi lalu coba lagi.';
-        _failed = true;
+        _progress = 1;
+        _message = 'Data belum tersedia · aplikasi tetap dibuka';
+        _initialResult = Result(const [], [error.toString()]);
+        _failed = false;
       });
     }
   }
@@ -198,8 +204,7 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
-  int tab = 1;
-  int _lastMainTab = 1;
+  int tab = 0;
   String? league;
   late Future<Result> future = widget.initialResult == null
       ? load()
@@ -372,26 +377,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void _selectTab(int index) {
     if (tab == index) return;
     setState(() {
-      _lastMainTab = index;
       tab = index;
       _realtimeResult = null;
       future = load();
     });
     _startMatchWatch();
   }
-
-  void _openSecondaryTab(int index) {
-    if (tab == index) return;
-    setState(() {
-      if (tab < 3) _lastMainTab = tab;
-      tab = index;
-      _realtimeResult = null;
-      if (index == 3) future = load();
-    });
-    _startMatchWatch();
-  }
-
-  void _returnToMainTab() => _selectTab(_lastMainTab);
 
   void _setTheme(bool darkMode) {
     final onChanged = widget.onThemeChanged;
@@ -400,6 +391,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     } else {
       setState(() => _localDarkMode = darkMode);
     }
+  }
+
+  Future<void> _refreshMatches() async {
+    if (tab >= 4) return;
+    final next = load(force: true);
+    setState(() {
+      _realtimeResult = null;
+      future = next;
+    });
+    await next;
   }
 
   List<Widget> body(Result r) => [
@@ -502,19 +503,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final wideLayout = MediaQuery.sizeOf(context).width >= 900;
     const railDestinations = [
       NavigationRailDestination(
-        icon: Icon(Icons.check_circle_outline),
-        selectedIcon: Icon(Icons.check_circle),
-        label: Text('Selesai'),
+        icon: Icon(Icons.home_outlined),
+        selectedIcon: Icon(Icons.home_rounded),
+        label: Text('Beranda'),
       ),
       NavigationRailDestination(
-        icon: Icon(Icons.sports_soccer_outlined),
-        selectedIcon: Icon(Icons.sports_soccer),
-        label: Text('Sedang Berlangsung'),
+        icon: Icon(Icons.scoreboard_outlined),
+        selectedIcon: Icon(Icons.scoreboard_rounded),
+        label: Text('Hasil'),
       ),
       NavigationRailDestination(
-        icon: Icon(Icons.schedule_outlined),
-        selectedIcon: Icon(Icons.schedule),
-        label: Text('Akan Datang'),
+        icon: Icon(Icons.event_outlined),
+        selectedIcon: Icon(Icons.event_rounded),
+        label: Text('Jadwal'),
+      ),
+      NavigationRailDestination(
+        icon: Icon(Icons.favorite_border_rounded),
+        selectedIcon: Icon(Icons.favorite_rounded),
+        label: Text('Favorit'),
+      ),
+      NavigationRailDestination(
+        icon: Icon(Icons.settings_outlined),
+        selectedIcon: Icon(Icons.settings_rounded),
+        label: Text('Pengaturan'),
       ),
     ];
     final liveMatches =
@@ -522,59 +533,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           (game) => game.st == St.live,
         ) ??
         false;
-    final navigationIndex = tab < 3 ? tab : _lastMainTab;
     return Backdrop(
       child: Scaffold(
         extendBody: !wideLayout,
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           backgroundColor: FixturelyTokens.navy.withValues(alpha: .88),
-          leading: tab >= 3
-              ? IconButton(
-                  tooltip: 'Kembali ke pertandingan',
-                  onPressed: _returnToMainTab,
-                  icon: const Icon(Icons.arrow_back_rounded),
-                )
-              : null,
-          title: tab >= 3
-              ? Text(tab == 3 ? 'Favorit' : 'Pengaturan')
-              : Semantics(
-                  label: 'Fixturely',
-                  child: Image.asset(
-                    'assets/branding/fixturely_wordmark.png',
-                    width: 142,
-                    height: 48,
-                    fit: BoxFit.contain,
-                    alignment: Alignment.centerLeft,
-                  ),
-                ),
-          actions: [
-            PopupMenuButton<int>(
-              tooltip: 'Menu lainnya',
-              onSelected: _openSecondaryTab,
-              itemBuilder: (context) => const [
-                PopupMenuItem<int>(
-                  value: 3,
-                  child: Row(
-                    children: [
-                      Icon(Icons.favorite_border_rounded),
-                      SizedBox(width: 12),
-                      Text('Favorit'),
-                    ],
-                  ),
-                ),
-                PopupMenuItem<int>(
-                  value: 4,
-                  child: Row(
-                    children: [
-                      Icon(Icons.settings_outlined),
-                      SizedBox(width: 12),
-                      Text('Pengaturan'),
-                    ],
-                  ),
-                ),
-              ],
+          title: Semantics(
+            label: 'Fixturely',
+            child: Image.asset(
+              'assets/branding/fixturely_wordmark.png',
+              width: 142,
+              height: 48,
+              fit: BoxFit.contain,
+              alignment: Alignment.centerLeft,
             ),
+          ),
+          actions: [
+            if (tab < 4)
+              IconButton(
+                tooltip: 'Muat ulang pertandingan',
+                onPressed: () => unawaited(_refreshMatches()),
+                icon: const Icon(Icons.refresh_rounded),
+              ),
           ],
         ),
         body: LayoutBuilder(
@@ -710,7 +691,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             return Row(
               children: [
                 NavigationRail(
-                  selectedIndex: navigationIndex,
+                  selectedIndex: tab,
                   extended: constraints.maxWidth >= 1180,
                   backgroundColor: _darkMode
                       ? FixturelyTokens.surface.withValues(alpha: .48)
@@ -731,7 +712,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: FloatingMatchNavigation(
-                    selectedIndex: navigationIndex,
+                    selectedIndex: tab,
                     liveMatchAvailable: liveMatches,
                     onSelected: _selectTab,
                   ),
