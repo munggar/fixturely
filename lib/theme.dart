@@ -6,6 +6,7 @@ abstract final class FixturelyTokens {
   static const raisedSurface = Color(0xFF1B3040);
   static const mint = Color(0xFF8CF5D2);
   static const blue = Color(0xFF78A9FF);
+  static const liveRed = Color(0xFFFF716B);
   static const muted = Color(0xFFB9C5D2);
   static const border = Color(0x334B6070);
 

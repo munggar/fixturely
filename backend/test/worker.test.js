@@ -294,6 +294,7 @@ test('aggregates providers, deduplicates fixtures, and preserves the primary sco
     assert.equal(payload.games[0].afId, 901);
     assert.ok(payload.games[0].homeLogo);
     assert.equal(payload.games[0].sources.length, 4);
+    assert.ok(payload.availableSources.includes('API-Football'));
     assert.equal(payload.cacheState, 'miss');
     assert.equal(calls.filter((url) => url.hostname === 'v3.football.api-sports.io').length, 5);
   } finally {
@@ -393,6 +394,67 @@ test('match stream emits a cached snapshot as a server-sent event', async () => 
     assert.match(event, /^event: matches\ndata: /);
     assert.match(event, /"cacheState":"fresh"/);
     await reader.cancel();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('aggregator cools down a provider after 429 and preserves other provider data', async () => {
+  const firstDate = '2028-11-09';
+  const nextDate = '2028-11-10';
+  let apiFootballCalls = 0;
+  globalThis.fetch = async (url) => {
+    const host = new URL(url).hostname;
+    if (host === 'v3.football.api-sports.io') {
+      apiFootballCalls++;
+      return new Response('{"message":"rate limited"}', {
+        status: 429,
+        headers: { 'Retry-After': '120' },
+      });
+    }
+    if (host === 'api.football-data.org') return new Response('{"matches":[]}');
+    if (host === 'api.sportmonks.com') {
+      return new Response('{"data":[],"pagination":{"has_more":false}}');
+    }
+    if (host === 'www.thesportsdb.com') return new Response('{"events":[]}');
+    if (host === 'site.api.espn.com') return new Response('{"events":[]}');
+    assert.fail(`Unexpected upstream ${host}`);
+  };
+  try {
+    const env = {
+      API_FOOTBALL_API_KEY: 'api-football-secret',
+      FOOTBALL_DATA_API_KEY: 'football-data-secret',
+      SPORTMONKS_API_KEY: 'sportmonks-secret',
+      LIMITER: limiter,
+    };
+    const first = await worker.fetch(
+      new Request(`https://fixturely.example/v1/matches?from=${firstDate}&to=${firstDate}`),
+      env,
+    );
+    assert.equal(first.status, 200);
+    const firstPayload = await first.json();
+    assert.ok(firstPayload.errors.some((error) => error.includes('API-Football')));
+    assert.ok(!firstPayload.availableSources.includes('API-Football'));
+    assert.ok(firstPayload.availableSources.includes('Football-Data.org'));
+    const callsAtCooldown = apiFootballCalls;
+
+    const second = await worker.fetch(
+      new Request(`https://fixturely.example/v1/matches?from=${nextDate}&to=${nextDate}`),
+      env,
+    );
+    assert.equal(second.status, 200);
+    const secondPayload = await second.json();
+    assert.ok(secondPayload.errors.some((error) => error.includes('API-Football')));
+    assert.equal(apiFootballCalls, callsAtCooldown);
+    assert.ok(secondPayload.availableSources.includes('Sportmonks'));
+
+    const direct = await worker.fetch(
+      new Request('https://fixturely.example/v1/api-football/fixtures?date=2028-11-11'),
+      env,
+    );
+    assert.equal(direct.status, 429);
+    assert.equal(apiFootballCalls, callsAtCooldown);
+    assert.ok(Number(direct.headers.get('Retry-After')) > 0);
   } finally {
     globalThis.fetch = originalFetch;
   }

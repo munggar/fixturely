@@ -198,7 +198,8 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
-  int tab = 0;
+  int tab = 1;
+  int _lastMainTab = 1;
   String? league;
   late Future<Result> future = widget.initialResult == null
       ? load()
@@ -371,13 +372,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void _selectTab(int index) {
     if (tab == index) return;
     setState(() {
+      _lastMainTab = index;
       tab = index;
-      league = null;
       _realtimeResult = null;
       future = load();
     });
     _startMatchWatch();
   }
+
+  void _openSecondaryTab(int index) {
+    if (tab == index) return;
+    setState(() {
+      if (tab < 3) _lastMainTab = tab;
+      tab = index;
+      _realtimeResult = null;
+      if (index == 3) future = load();
+    });
+    _startMatchWatch();
+  }
+
+  void _returnToMainTab() => _selectTab(_lastMainTab);
 
   void _setTheme(bool darkMode) {
     final onChanged = widget.onThemeChanged;
@@ -387,15 +401,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       setState(() => _localDarkMode = darkMode);
     }
   }
-
-  Widget chip(String text, String? code) => Padding(
-    padding: const EdgeInsets.only(right: 8),
-    child: ChoiceChip(
-      label: Text(text),
-      selected: league == code,
-      onSelected: (_) => setState(() => league = code),
-    ),
-  );
 
   List<Widget> body(Result r) => [
     if (r.syncedAt != null)
@@ -421,7 +426,47 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ),
       ),
     if (r.errors.isNotEmpty)
-      Glass(child: Text('Sebagian sumber gagal:\n${r.errors.join('\n')}')),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Glass(
+          child: Row(
+            children: [
+              const Icon(
+                Icons.cloud_sync_outlined,
+                color: FixturelyTokens.mint,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  r.availableSources.isEmpty
+                      ? 'Sebagian sumber data sedang tidak tersedia.'
+                      : 'Data dimuat dari ${r.availableSources.join(', ')}. Sebagian sumber terlambat.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Detail status sumber data',
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: const Text('Status sumber data'),
+                    content: SingleChildScrollView(
+                      child: Text(r.errors.join('\n')),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Tutup'),
+                      ),
+                    ],
+                  ),
+                ),
+                icon: const Icon(Icons.info_outline_rounded),
+              ),
+            ],
+          ),
+        ),
+      ),
     if (tab == 3)
       ValueListenableBuilder<Set<String>>(
         valueListenable: favs,
@@ -435,7 +480,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           }
           return MatchSections(
             games: favoriteGames,
-            tab: 0,
+            tab: 3,
             league: league,
             stackedCards: _stackedCards,
             onStackedCardsChanged: _setStackedCards,
@@ -455,77 +500,82 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final wideLayout = MediaQuery.sizeOf(context).width >= 900;
-    const destinations = [
-      NavigationDestination(
-        icon: Icon(Icons.home_outlined),
-        selectedIcon: Icon(Icons.home_rounded),
-        label: 'Beranda',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.scoreboard_outlined),
-        selectedIcon: Icon(Icons.scoreboard_rounded),
-        label: 'Hasil',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.event_outlined),
-        selectedIcon: Icon(Icons.event_rounded),
-        label: 'Jadwal',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.favorite_border_rounded),
-        selectedIcon: Icon(Icons.favorite_rounded),
-        label: 'Favorit',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.settings_outlined),
-        selectedIcon: Icon(Icons.settings_rounded),
-        label: 'Pengaturan',
-      ),
-    ];
     const railDestinations = [
       NavigationRailDestination(
-        icon: Icon(Icons.home_outlined),
-        selectedIcon: Icon(Icons.home),
-        label: Text('Beranda'),
+        icon: Icon(Icons.check_circle_outline),
+        selectedIcon: Icon(Icons.check_circle),
+        label: Text('Selesai'),
       ),
       NavigationRailDestination(
-        icon: Icon(Icons.scoreboard_outlined),
-        selectedIcon: Icon(Icons.scoreboard),
-        label: Text('Hasil'),
+        icon: Icon(Icons.sports_soccer_outlined),
+        selectedIcon: Icon(Icons.sports_soccer),
+        label: Text('Sedang Berlangsung'),
       ),
       NavigationRailDestination(
-        icon: Icon(Icons.event_outlined),
-        selectedIcon: Icon(Icons.event),
-        label: Text('Jadwal'),
-      ),
-      NavigationRailDestination(
-        icon: Icon(Icons.favorite_border_rounded),
-        selectedIcon: Icon(Icons.favorite_rounded),
-        label: Text('Favorit'),
-      ),
-      NavigationRailDestination(
-        icon: Icon(Icons.settings_outlined),
-        selectedIcon: Icon(Icons.settings_rounded),
-        label: Text('Pengaturan'),
+        icon: Icon(Icons.schedule_outlined),
+        selectedIcon: Icon(Icons.schedule),
+        label: Text('Akan Datang'),
       ),
     ];
+    final liveMatches =
+        (_realtimeResult ?? _retainedResult)?.games.any(
+          (game) => game.st == St.live,
+        ) ??
+        false;
+    final navigationIndex = tab < 3 ? tab : _lastMainTab;
     return Backdrop(
       child: Scaffold(
+        extendBody: !wideLayout,
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          backgroundColor: _darkMode
-              ? Colors.transparent
-              : FixturelyTokens.navy,
-          title: Semantics(
-            label: 'Fixturely',
-            child: Image.asset(
-              'assets/branding/fixturely_wordmark.png',
-              width: 150,
-              height: 50,
-              fit: BoxFit.contain,
-              alignment: Alignment.centerLeft,
+          backgroundColor: FixturelyTokens.navy.withValues(alpha: .88),
+          leading: tab >= 3
+              ? IconButton(
+                  tooltip: 'Kembali ke pertandingan',
+                  onPressed: _returnToMainTab,
+                  icon: const Icon(Icons.arrow_back_rounded),
+                )
+              : null,
+          title: tab >= 3
+              ? Text(tab == 3 ? 'Favorit' : 'Pengaturan')
+              : Semantics(
+                  label: 'Fixturely',
+                  child: Image.asset(
+                    'assets/branding/fixturely_wordmark.png',
+                    width: 142,
+                    height: 48,
+                    fit: BoxFit.contain,
+                    alignment: Alignment.centerLeft,
+                  ),
+                ),
+          actions: [
+            PopupMenuButton<int>(
+              tooltip: 'Menu lainnya',
+              onSelected: _openSecondaryTab,
+              itemBuilder: (context) => const [
+                PopupMenuItem<int>(
+                  value: 3,
+                  child: Row(
+                    children: [
+                      Icon(Icons.favorite_border_rounded),
+                      SizedBox(width: 12),
+                      Text('Favorit'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem<int>(
+                  value: 4,
+                  child: Row(
+                    children: [
+                      Icon(Icons.settings_outlined),
+                      SizedBox(width: 12),
+                      Text('Pengaturan'),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ),
+          ],
         ),
         body: LayoutBuilder(
           builder: (context, constraints) {
@@ -540,16 +590,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         onChanged: (filter) =>
                             unawaited(_setDateFilter(filter)),
                       ),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          children: [
-                            chip('Semua liga', null),
-                            for (final e in leagues.entries)
-                              chip(e.value.$1, e.key),
-                          ],
-                        ),
+                      LeagueFilterBar(
+                        items: [
+                          const MapEntry('Semua liga', null),
+                          for (final entry in leagues.entries)
+                            MapEntry(entry.value.$1, entry.key),
+                        ],
+                        selected: league,
+                        onSelected: (value) => setState(() => league = value),
                       ),
                     ],
                     Expanded(
@@ -591,8 +639,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                       receivedResult != null &&
                                       receivedResult.successfulSources == 0 &&
                                       receivedResult.games.isEmpty;
-                                  final currentResult = failedEmptyResult
-                                      ? _retainedResult
+                                  final currentResult =
+                                      failedEmptyResult &&
+                                          _retainedResult != null
+                                      ? Result(
+                                          _retainedResult!.games,
+                                          receivedResult.errors,
+                                          successfulSources: _retainedResult!
+                                              .successfulSources,
+                                          availableSources:
+                                              _retainedResult!.availableSources,
+                                          syncedAt: _retainedResult!.syncedAt,
+                                          cacheState: 'local-stale',
+                                        )
                                       : receivedResult ?? _retainedResult;
                                   if (currentResult == null &&
                                       s.connectionState !=
@@ -624,12 +683,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                     currentResult.errors,
                                     successfulSources:
                                         currentResult.successfulSources,
+                                    availableSources:
+                                        currentResult.availableSources,
                                     syncedAt: currentResult.syncedAt,
                                     cacheState: currentResult.cacheState,
                                   );
                                   return ListView(
                                     key: ValueKey('matches-$tab'),
-                                    padding: const EdgeInsets.all(16),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      16,
+                                      16,
+                                      112,
+                                    ),
                                     children: body(visibleResult),
                                   );
                                 },
@@ -644,7 +710,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             return Row(
               children: [
                 NavigationRail(
-                  selectedIndex: tab,
+                  selectedIndex: navigationIndex,
                   extended: constraints.maxWidth >= 1180,
                   backgroundColor: _darkMode
                       ? FixturelyTokens.surface.withValues(alpha: .48)
@@ -660,10 +726,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ),
         bottomNavigationBar: wideLayout
             ? null
-            : NavigationBar(
-                selectedIndex: tab,
-                onDestinationSelected: _selectTab,
-                destinations: destinations,
+            : SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: FloatingMatchNavigation(
+                    selectedIndex: navigationIndex,
+                    liveMatchAvailable: liveMatches,
+                    onSelected: _selectTab,
+                  ),
+                ),
               ),
       ),
     );
@@ -684,7 +756,7 @@ class _SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView(
     key: const ValueKey('settings-page'),
-    padding: const EdgeInsets.all(16),
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
     children: [
       Text('Pengaturan', style: Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height: 6),

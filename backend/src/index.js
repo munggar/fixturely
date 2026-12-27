@@ -53,9 +53,10 @@ function validTeamLogoUrl(value) {
 }
 
 class ProxyError extends Error {
-  constructor(status, message) {
+  constructor(status, message, retryAfterSeconds = null) {
     super(message);
     this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -301,10 +302,33 @@ function providerRoute(pathname, parameters) {
   return url;
 }
 
+const _providerCooldowns = new Map();
+
+function retryAfterMilliseconds(value, fallbackMilliseconds = 60000) {
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1000, 60 * 60 * 1000);
+  }
+  const timestamp = Date.parse(value ?? '');
+  if (Number.isFinite(timestamp)) {
+    return Math.max(1000, Math.min(timestamp - Date.now(), 60 * 60 * 1000));
+  }
+  return fallbackMilliseconds;
+}
+
 async function providerJson(url, env) {
   const upstream = upstreamFor(url, env);
   if (upstream.publicAsset) {
     throw new Error(`${upstream.provider} did not return JSON.`);
+  }
+  const cooldownUntil = _providerCooldowns.get(upstream.provider) ?? 0;
+  if (cooldownUntil > Date.now()) {
+    const remaining = Math.max(1, Math.ceil((cooldownUntil - Date.now()) / 1000));
+    throw new ProxyError(
+      429,
+      `${upstream.provider} is temporarily rate limited.`,
+      remaining,
+    );
   }
   for (let attempt = 0; attempt < 3; attempt++) {
     const controller = new AbortController();
@@ -315,19 +339,50 @@ async function providerJson(url, env) {
         headers: upstream.headers,
         signal: controller.signal,
       });
-      if ((response.status === 429 || response.status >= 500) && attempt < 2) {
-        const retryAfter = Number(response.headers.get('Retry-After'));
-        const delay = Number.isFinite(retryAfter) && retryAfter > 0
-          ? Math.min(retryAfter * 1000, 2000)
-          : 200 * (2 ** attempt);
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        continue;
+      if (response.status === 429) {
+        const delay = retryAfterMilliseconds(response.headers.get('Retry-After'));
+        _providerCooldowns.set(upstream.provider, Date.now() + delay);
+        throw new ProxyError(
+          429,
+          `${upstream.provider} is temporarily rate limited.`,
+          Math.max(1, Math.ceil(delay / 1000)),
+        );
       }
       if (!response.ok) {
-        throw new Error(`${upstream.provider} returned HTTP ${response.status}.`);
+        if (response.status >= 500 && attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 200 * (2 ** attempt)));
+          continue;
+        }
+        throw new ProxyError(
+          502,
+          `${upstream.provider} returned HTTP ${response.status}.`,
+        );
       }
-      return await response.json();
+      const payload = await response.json();
+      if (upstream.provider === 'API-Football' && payload?.errors) {
+        const errors = payload.errors;
+        const hasErrors = Array.isArray(errors)
+          ? errors.length > 0
+          : typeof errors === 'object'
+            ? Object.keys(errors).length > 0
+            : `${errors}`.trim() !== '';
+        if (hasErrors) {
+          const detail = JSON.stringify(errors).toLowerCase();
+          if (/rate.?limit|too many requests|requests per minute|quota/.test(detail)) {
+            const delay = 60000;
+            _providerCooldowns.set(upstream.provider, Date.now() + delay);
+            throw new ProxyError(
+              429,
+              `${upstream.provider} is temporarily rate limited.`,
+              60,
+            );
+          }
+          throw new Error(`${upstream.provider} returned a provider error.`);
+        }
+      }
+      return payload;
     } catch (error) {
+      if (error instanceof ProxyError) throw error;
       if (attempt === 2) {
         throw new Error(`${upstream.provider} is temporarily unavailable.`);
       }
@@ -644,13 +699,17 @@ async function aggregateMatches(from, to, env) {
   const names = ['API-Football', 'Football-Data.org', 'Sportmonks', 'TheSportsDB', 'ESPN'];
   const providerResults = [];
   const errors = [];
+  const availableSources = [];
   let successfulSources = 0;
   for (let index = 0; index < settled.length; index++) {
     const result = settled[index];
     if (result.status === 'fulfilled') {
       providerResults.push(result.value);
-      if (result.value.length > 0 || index < 3 || (index === 3 && dateSpan(from, to) <= 6)) {
+      const sourceWasQueried = index < 3 ||
+        (index === 3 && dateSpan(from, to) <= 6) || index === 4;
+      if (sourceWasQueried) {
         successfulSources++;
+        availableSources.push(names[index]);
       }
     } else {
       providerResults.push([]);
@@ -658,12 +717,27 @@ async function aggregateMatches(from, to, env) {
     }
   }
   if (successfulSources === 0) {
+    const rateLimited = settled
+      .filter((result) => result.status === 'rejected')
+      .map((result) => result.reason)
+      .filter((reason) => reason instanceof ProxyError && reason.status === 429);
+    if (rateLimited.length > 0) {
+      const retryAfter = Math.max(
+        ...rateLimited.map((error) => error.retryAfterSeconds ?? 60),
+      );
+      throw new ProxyError(
+        429,
+        errors.join('\n') || 'Football providers are temporarily rate limited.',
+        retryAfter,
+      );
+    }
     throw new Error(errors.join('\n') || 'Tidak ada provider pertandingan yang tersedia.');
   }
   return {
     games: mergeGames(providerResults),
     errors,
     successfulSources,
+    availableSources,
     syncedAt: new Date().toISOString(),
   };
 }
@@ -762,7 +836,11 @@ async function serveMatches(request, env, context, cors) {
     return jsonResponse(503, { error: 'Worker rate limiter is not configured.' }, cors.headers);
   }
   if (!(await checkRateLimit(request, env))) {
-    return jsonResponse(429, { error: 'Too many requests.' }, cors.headers);
+    return jsonResponse(
+      429,
+      { error: 'Too many requests.' },
+      { ...cors.headers, 'Retry-After': '30' },
+    );
   }
   try {
     const result = await matchSnapshot(request, env, context);
@@ -773,7 +851,16 @@ async function serveMatches(request, env, context, cors) {
     });
   } catch (error) {
     const status = error instanceof ProxyError ? error.status : 502;
-    return jsonResponse(status, { error: error.message ?? 'Match data unavailable.' }, cors.headers);
+    return jsonResponse(
+      status,
+      { error: error.message ?? 'Match data unavailable.' },
+      {
+        ...cors.headers,
+        ...(error.retryAfterSeconds
+          ? { 'Retry-After': `${error.retryAfterSeconds}` }
+          : {}),
+      },
+    );
   }
 }
 
@@ -861,7 +948,11 @@ export default {
         return jsonResponse(503, { error: 'Worker rate limiter is not configured.' }, cors.headers);
       }
       if (!(await checkRateLimit(request, env))) {
-        return jsonResponse(429, { error: 'Too many requests.' }, cors.headers);
+        return jsonResponse(
+          429,
+          { error: 'Too many requests.' },
+          { ...cors.headers, 'Retry-After': '30' },
+        );
       }
       return matchStream(request, env, context, cors);
     }
@@ -877,6 +968,21 @@ export default {
     }
 
     if (!upstream.publicAsset) {
+      const cooldownUntil = _providerCooldowns.get(upstream.provider) ?? 0;
+      if (cooldownUntil > Date.now()) {
+        const retryAfter = Math.max(
+          1,
+          Math.ceil((cooldownUntil - Date.now()) / 1000),
+        );
+        return jsonResponse(
+          429,
+          { error: `${upstream.provider} is temporarily rate limited.` },
+          { ...cors.headers, 'Retry-After': `${retryAfter}` },
+        );
+      }
+    }
+
+    if (!upstream.publicAsset) {
       if (!env.LIMITER) {
         return jsonResponse(
           503,
@@ -888,7 +994,11 @@ export default {
         key: request.headers.get('CF-Connecting-IP') ?? 'unknown',
       });
       if (!limit.success) {
-        return jsonResponse(429, { error: 'Too many requests.' }, cors.headers);
+        return jsonResponse(
+          429,
+          { error: 'Too many requests.' },
+          { ...cors.headers, 'Retry-After': '30' },
+        );
       }
     }
 
@@ -898,6 +1008,18 @@ export default {
         headers: upstream.headers,
       });
       if (!response.ok) {
+        if (response.status === 429) {
+          const delay = retryAfterMilliseconds(response.headers.get('Retry-After'));
+          _providerCooldowns.set(upstream.provider, Date.now() + delay);
+          return jsonResponse(
+            429,
+            { error: `${upstream.provider} is temporarily rate limited.` },
+            {
+              ...cors.headers,
+              'Retry-After': `${Math.ceil(delay / 1000)}`,
+            },
+          );
+        }
         return jsonResponse(
           502,
           { error: `${upstream.provider} returned HTTP ${response.status}.` },

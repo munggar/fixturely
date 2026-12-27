@@ -8,6 +8,19 @@ import 'lineup.dart';
 import 'match_cache.dart';
 
 String _apiBaseUrl = '';
+final _inFlightJson = <String, Future<dynamic>>{};
+DateTime? _backendCooldownUntil;
+
+Duration _retryAfterDuration(String? value, {int fallbackSeconds = 60}) {
+  final seconds = int.tryParse(value ?? '');
+  final date = value == null ? null : DateTime.tryParse(value);
+  final resolved =
+      seconds ??
+      (date == null
+          ? fallbackSeconds
+          : date.difference(DateTime.now()).inSeconds);
+  return Duration(seconds: resolved.clamp(1, 3600));
+}
 
 Future<void> initApiConfig() async {
   final config = jsonDecode(
@@ -202,34 +215,57 @@ bool sameTeam(String a, String b) {
 Future<dynamic> getJson(
   String endpoint, [
   Map<String, String>? queryParameters,
-]) async {
+  http.Client? client,
+]) {
   if (_apiBaseUrl.isEmpty) {
-    throw 'Backend API belum dikonfigurasi. Isi apiBaseUrl di assets/app_config.json.';
+    return Future<dynamic>.error(
+      'Backend API belum dikonfigurasi. Isi apiBaseUrl di assets/app_config.json.',
+    );
   }
   final uri = Uri.parse('$_apiBaseUrl/')
       .resolve(endpoint)
       .replace(queryParameters: queryParameters);
-  for (var attempt = 0; attempt < 2; attempt++) {
-    try {
-      final response = await http.get(uri).timeout(const Duration(seconds: 12));
-      if (response.statusCode == 200) return jsonDecode(response.body);
-      final error = jsonDecode(response.body);
-      if (response.statusCode >= 500 && attempt == 0) {
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-        continue;
-      }
-      throw error is Map && error['error'] is String
-          ? error['error']
-          : 'HTTP ${response.statusCode}';
-    } on TimeoutException {
-      if (attempt == 0) {
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-        continue;
-      }
-      rethrow;
-    }
+  final remainingCooldown = _backendCooldownUntil?.difference(DateTime.now());
+  if (remainingCooldown != null && remainingCooldown > Duration.zero) {
+    return Future<dynamic>.error(
+      'Backend membatasi permintaan sementara. Coba lagi dalam ${remainingCooldown.inSeconds.clamp(1, 3600)} detik.',
+    );
   }
-  throw 'Backend API tidak merespons.';
+  final key = uri.toString();
+  final pending = _inFlightJson[key];
+  if (pending != null) return pending;
+  final operation = _sendJson(uri, client: client);
+  _inFlightJson[key] = operation;
+  return operation.whenComplete(() {
+    if (identical(_inFlightJson[key], operation)) _inFlightJson.remove(key);
+  });
+}
+
+Future<dynamic> _sendJson(Uri uri, {http.Client? client}) async {
+  final response = await (client?.get(uri) ?? http.get(uri)).timeout(
+    const Duration(seconds: 35),
+  );
+  if (response.statusCode == 429) {
+    final duration = _retryAfterDuration(response.headers['retry-after']);
+    _backendCooldownUntil = DateTime.now().add(duration);
+    throw 'Permintaan terlalu sering. Coba lagi dalam ${duration.inSeconds} detik.';
+  }
+  dynamic payload;
+  try {
+    payload = jsonDecode(response.body);
+  } on FormatException {
+    payload = null;
+  }
+  if (response.statusCode == 200) {
+    if (payload == null) {
+      throw const FormatException('Backend returned invalid JSON.');
+    }
+    return payload;
+  }
+  final message = payload is Map && payload['error'] is String
+      ? payload['error'] as String
+      : 'HTTP ${response.statusCode}';
+  throw message;
 }
 
 String? codeBy(dynamic id, int i) {
@@ -544,12 +580,14 @@ class Result {
     this.games,
     this.errors, {
     this.successfulSources = 0,
+    this.availableSources = const [],
     this.syncedAt,
     this.cacheState,
   });
   final List<Game> games;
   final List<String> errors;
   final int successfulSources;
+  final List<String> availableSources;
   final DateTime? syncedAt;
   final String? cacheState;
 }
@@ -701,6 +739,7 @@ Future<Result> fetchGames(
         cached.$2.games,
         cached.$2.errors,
         successfulSources: cached.$2.successfulSources,
+        availableSources: cached.$2.availableSources,
         syncedAt: cached.$2.syncedAt,
         cacheState: 'local-stale',
       );
@@ -740,6 +779,7 @@ Future<Result> fetchGames(
       stale.games,
       stale.errors,
       successfulSources: stale.successfulSources,
+      availableSources: stale.availableSources,
       syncedAt: stale.syncedAt,
       cacheState: 'local-stale',
     );
@@ -770,6 +810,7 @@ Map<String, dynamic> _encodeResult(Result result) => {
   ],
   'errors': result.errors,
   'successfulSources': result.successfulSources,
+  'availableSources': result.availableSources,
   'syncedAt': result.syncedAt?.toIso8601String(),
   'cacheState': result.cacheState,
 };
@@ -820,6 +861,9 @@ Result _decodeResult(Map<String, dynamic> payload) {
     games,
     (payload['errors'] as List? ?? const []).whereType<String>().toList(),
     successfulSources: int.tryParse('${payload['successfulSources']}') ?? 0,
+    availableSources: (payload['availableSources'] as List? ?? const [])
+        .whereType<String>()
+        .toList(),
     syncedAt: syncedAt,
     cacheState: payload['cacheState'] as String?,
   );
@@ -894,11 +938,16 @@ Future<Result> _downloadGames(
     0,
     (count, chunk) => count + chunk.successfulSources,
   );
+  final availableSources = chunks
+      .expand((chunk) => chunk.availableSources)
+      .toSet()
+      .toList();
   onProgress?.call(1, 1, 'backend');
   return Result(
     games,
     errors,
     successfulSources: sources,
+    availableSources: availableSources,
     syncedAt: DateTime.now(),
   );
 }
@@ -937,6 +986,7 @@ Future<Result> _downloadLegacyProviders(
   FetchProgress? onProgress,
 }) async {
   final errors = <String>[];
+  final availableSources = <String>[];
   var successfulSources = 0;
   var completedSources = 0;
   const sourceCount = 4;
@@ -944,6 +994,7 @@ Future<Result> _downloadLegacyProviders(
     try {
       final games = await f();
       successfulSources++;
+      availableSources.add(name);
       return games;
     } catch (e) {
       // jangan tampilkan URL karena bisa memuat token
@@ -969,6 +1020,7 @@ Future<Result> _downloadLegacyProviders(
     all,
     errors,
     successfulSources: successfulSources,
+    availableSources: availableSources,
     syncedAt: DateTime.now(),
   );
   if (errors.isEmpty || successfulSources > 0) {

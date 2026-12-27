@@ -497,11 +497,183 @@ void main() {
   testWidgets('Home renders without app initialization', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Home()));
     expect(find.bySemanticsLabel('Fixturely'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(FloatingMatchNavigation), findsOneWidget);
     expect(
-      tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations,
-      hasLength(5),
+      tester
+          .widget<FloatingMatchNavigation>(find.byType(FloatingMatchNavigation))
+          .selectedIndex,
+      1,
     );
+    expect(find.text('Selesai'), findsOneWidget);
+    expect(find.text('Sedang Berlangsung'), findsOneWidget);
+    expect(find.text('Akan Datang'), findsOneWidget);
+  });
+
+  testWidgets('liquid navigation moves between three tabs at phone widths', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final width in [320.0, 360.0, 390.0, 430.0, 768.0]) {
+      tester.view.physicalSize = Size(width, 760);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            bottomNavigationBar: FloatingMatchNavigation(
+              selectedIndex: 1,
+              liveMatchAvailable: false,
+              onSelected: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Selesai'), findsOneWidget, reason: '$width px');
+      expect(
+        find.text('Sedang Berlangsung'),
+        findsOneWidget,
+        reason: '$width px',
+      );
+      expect(find.text('Akan Datang'), findsOneWidget, reason: '$width px');
+      expect(tester.takeException(), isNull, reason: '$width px');
+    }
+  });
+
+  testWidgets('home tabs show finished, live and upcoming games separately', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final today = jakartaNow();
+    final games = [
+      Game(
+        'PL',
+        today,
+        'Live Home',
+        'Live Away',
+        St.live,
+        hg: 2,
+        ag: 1,
+        source: 'test',
+      ),
+      Game(
+        'PD',
+        today.subtract(const Duration(hours: 2)),
+        'Finished Home',
+        'Finished Away',
+        St.done,
+        hg: 1,
+        ag: 0,
+        source: 'test',
+      ),
+      Game(
+        'SA',
+        addDays(today, 1),
+        'Upcoming Home',
+        'Upcoming Away',
+        St.upcoming,
+        source: 'test',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(home: Home(initialResult: Result(games, const []))),
+    );
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(find.text('Live Home'), findsOneWidget);
+    expect(find.text('Finished Home'), findsNothing);
+
+    await tester.tap(find.text('Selesai'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Finished Home'), findsOneWidget);
+    expect(find.text('Live Home'), findsNothing);
+    expect(
+      tester
+          .widget<FloatingMatchNavigation>(find.byType(FloatingMatchNavigation))
+          .selectedIndex,
+      0,
+    );
+
+    await tester.tap(find.text('Akan Datang'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Upcoming Home'), findsOneWidget);
+    expect(find.text('Finished Home'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'live indicator appears only with a live game and respects motion setting',
+    (tester) async {
+      Widget screen(bool live) => MediaQuery(
+        data: MediaQueryData(
+          size: const Size(390, 844),
+          disableAnimations: true,
+        ),
+        child: MaterialApp(
+          home: Scaffold(
+            bottomNavigationBar: FloatingMatchNavigation(
+              selectedIndex: 1,
+              liveMatchAvailable: live,
+              onSelected: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(screen(false));
+      expect(
+        find.byKey(const ValueKey('live-navigation-indicator')),
+        findsNothing,
+      );
+      await tester.pumpWidget(screen(true));
+      expect(
+        find.byKey(const ValueKey('live-navigation-indicator')),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('league selection scrolls the selected league into view', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    String? selected;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, update) => Scaffold(
+            body: LeagueFilterBar(
+              items: const [
+                MapEntry('Semua liga', null),
+                MapEntry('Premier League', 'PL'),
+                MapEntry('La Liga', 'PD'),
+                MapEntry('Serie A', 'SA'),
+                MapEntry('Bundesliga', 'BL1'),
+                MapEntry('Ligue 1', 'FL1'),
+              ],
+              selected: selected,
+              onSelected: (value) => update(() => selected = value),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('La Liga'));
+    await tester.tap(find.text('La Liga'));
+    await tester.pumpAndSettle();
+    expect(selected, 'PD');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('settings tab changes between dark and light themes', (
@@ -516,12 +688,9 @@ void main() {
       MaterialApp(home: Home(initialResult: Result(const [], const []))),
     );
     await tester.pump();
-    expect(
-      tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations,
-      hasLength(5),
-    );
-
-    await tester.tap(find.text('Pengaturan').first);
+    await tester.tap(find.byTooltip('Menu lainnya'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pengaturan').last);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-page')), findsOneWidget);
     expect(find.text('Tema gelap sedang aktif'), findsOneWidget);
@@ -559,6 +728,8 @@ void main() {
       MaterialApp(home: Home(initialResult: Result([game], const []))),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Akan Datang'));
+    await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('normal:${game.key}')), findsOneWidget);
     expect(find.byKey(const ValueKey('interactive-match-card')), findsNothing);
     expect(find.text(ymd(day)), findsOneWidget);
@@ -577,7 +748,9 @@ void main() {
       MaterialApp(home: Home(initialResult: Result(const [], const []))),
     );
     await tester.pump();
-    await tester.tap(find.text('Favorit').first);
+    await tester.tap(find.byTooltip('Menu lainnya'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Favorit').last);
     await tester.pumpAndSettle();
 
     expect(find.text('Belum ada tim favorit'), findsOneWidget);
@@ -593,10 +766,11 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final stacked = ValueNotifier(true);
     addTearDown(stacked.dispose);
+    final today = jakartaNow();
     final games = [
       Game(
         'PL',
-        DateTime(2026, 12, 27, 20),
+        DateTime(today.year, today.month, today.day, 20),
         'Newer Home',
         'Newer Away',
         St.upcoming,
@@ -604,7 +778,7 @@ void main() {
       ),
       Game(
         'PL',
-        DateTime(2026, 12, 26, 20),
+        DateTime(today.year, today.month, today.day - 1, 20),
         'Older Home',
         'Older Away',
         St.upcoming,
@@ -621,7 +795,7 @@ void main() {
                 valueListenable: stacked,
                 builder: (context, useStack, _) => MatchSections(
                   games: games,
-                  tab: 0,
+                  tab: 2,
                   league: null,
                   stackedCards: useStack,
                   onStackedCardsChanged: (value) => stacked.value = value,
@@ -1168,7 +1342,7 @@ void main() {
     final games = [
       Game(
         'PL',
-        DateTime(2026, 12, 27, 20),
+        DateTime(today.year, today.month, today.day, 20),
         'Arsenal',
         'Chelsea',
         St.live,
@@ -1215,7 +1389,7 @@ void main() {
         ),
         home: Scaffold(
           body: ListView(
-            children: [MatchSections(games: games, tab: 0, league: null)],
+            children: [MatchSections(games: games, tab: 3, league: null)],
           ),
         ),
       ),
@@ -1257,7 +1431,30 @@ void main() {
         ag: 1,
         source: 'test',
       ),
+      Game(
+        'SA',
+        addDays(now, 1),
+        'Upcoming Home',
+        'Upcoming Away',
+        St.upcoming,
+        source: 'test',
+      ),
     ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [MatchSections(games: matches, tab: 0, league: null)],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Live hari ini'), findsNothing);
+    expect(find.text('Live Home'), findsNothing);
+    expect(find.text('Finished Home'), findsOneWidget);
+    expect(find.text('Upcoming Home'), findsNothing);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1269,9 +1466,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Live hari ini'), findsNothing);
-    expect(find.text('Live Home'), findsNothing);
-    expect(find.text('Finished Home'), findsOneWidget);
+    expect(find.text('Live Home'), findsOneWidget);
+    expect(find.text('Finished Home'), findsNothing);
+    expect(find.text('Upcoming Home'), findsNothing);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1283,8 +1480,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Live Home'), findsOneWidget);
-    expect(find.text('Finished Home'), findsOneWidget);
+    expect(find.text('Upcoming Home'), findsOneWidget);
+    expect(find.text('Live Home'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1302,7 +1499,7 @@ void main() {
     Widget screen(List<Game> games) => MaterialApp(
       home: Scaffold(
         body: ListView(
-          children: [MatchSections(games: games, tab: 0, league: null)],
+          children: [MatchSections(games: games, tab: 2, league: null)],
         ),
       ),
     );
@@ -1358,7 +1555,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: ListView(
-            children: [MatchSections(games: games, tab: 0, league: null)],
+            children: [MatchSections(games: games, tab: 2, league: null)],
           ),
         ),
       ),
@@ -1424,7 +1621,7 @@ void main() {
           home: Scaffold(
             body: ListView(
               children: [
-                MatchSections(games: [game], tab: 0, league: null),
+                MatchSections(games: [game], tab: 2, league: null),
               ],
             ),
           ),
@@ -1447,14 +1644,20 @@ void main() {
     tester.view.devicePixelRatio = 1;
     await tester.pumpWidget(MaterialApp(home: Home(initialResult: result)));
     await tester.pump();
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(FloatingMatchNavigation), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
+    expect(
+      tester
+          .widget<FloatingMatchNavigation>(find.byType(FloatingMatchNavigation))
+          .selectedIndex,
+      1,
+    );
 
     tester.view.physicalSize = const Size(1280, 900);
     await tester.pumpWidget(MaterialApp(home: Home(initialResult: result)));
     await tester.pump();
     expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(FloatingMatchNavigation), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

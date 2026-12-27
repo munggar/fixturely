@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
@@ -541,12 +542,12 @@ class MatchCard extends StatelessWidget {
           St.upcoming => time,
         };
     final statusColor = statusOverride == 'HT'
-        ? const Color(0xFFF1C777)
+        ? FixturelyTokens.blue
         : switch (g.st) {
-            St.live => const Color(0xFFFF716B),
-            St.done => mint,
-            St.off => Colors.white54,
-            St.upcoming => const Color(0xFFF1C777),
+            St.live => FixturelyTokens.liveRed,
+            St.done => FixturelyTokens.mint,
+            St.off => FixturelyTokens.muted,
+            St.upcoming => FixturelyTokens.blue,
           };
 
     Widget teamRow(String name, String? logo, String side, int? score) => Row(
@@ -564,7 +565,11 @@ class MatchCard extends StatelessWidget {
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
         _ScoreTicker(score),
@@ -616,7 +621,7 @@ class MatchCard extends StatelessWidget {
                   )
                 : null,
             child: Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 border: Border.all(
                   color: (featured ? statusColor : Colors.white).withValues(
@@ -642,7 +647,7 @@ class MatchCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Colors.white70,
+                            color: FixturelyTokens.muted,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -651,7 +656,7 @@ class MatchCard extends StatelessWidget {
                       Text(
                         '${t.day}/${t.month}',
                         style: const TextStyle(
-                          color: Colors.white54,
+                          color: FixturelyTokens.muted,
                           fontSize: 12,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -661,7 +666,7 @@ class MatchCard extends StatelessWidget {
                         Text(
                           time,
                           style: const TextStyle(
-                            color: Colors.white54,
+                            color: FixturelyTokens.muted,
                             fontSize: 12,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
@@ -704,6 +709,442 @@ class MatchCard extends StatelessWidget {
   }
 }
 
+class FloatingMatchNavigation extends StatefulWidget {
+  const FloatingMatchNavigation({
+    super.key,
+    required this.selectedIndex,
+    required this.liveMatchAvailable,
+    required this.onSelected,
+  });
+
+  final int selectedIndex;
+  final bool liveMatchAvailable;
+  final ValueChanged<int> onSelected;
+
+  @override
+  State<FloatingMatchNavigation> createState() =>
+      _FloatingMatchNavigationState();
+}
+
+class _FloatingMatchNavigationState extends State<FloatingMatchNavigation>
+    with TickerProviderStateMixin {
+  late final AnimationController _controller;
+  late int _fromIndex;
+
+  static const _labels = ['Selesai', 'Sedang Berlangsung', 'Akan Datang'];
+  static const _icons = [
+    (Icons.check_circle_outline, Icons.check_circle),
+    (Icons.sports_soccer, Icons.sports_soccer),
+    (Icons.schedule_outlined, Icons.schedule),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _fromIndex = widget.selectedIndex;
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 560),
+      value: 1,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant FloatingMatchNavigation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex == widget.selectedIndex) return;
+    _fromIndex = oldWidget.selectedIndex;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 1;
+    } else {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Container(
+            height: 74,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(32),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: .32),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
+                ),
+                BoxShadow(
+                  color: FixturelyTokens.mint.withValues(alpha: .08),
+                  blurRadius: 24,
+                  spreadRadius: -8,
+                ),
+              ],
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: .28),
+                  FixturelyTokens.mint.withValues(alpha: .18),
+                  Colors.white.withValues(alpha: .08),
+                ],
+              ),
+            ),
+            padding: const EdgeInsets.all(1),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(31),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final itemWidth = constraints.maxWidth / _labels.length;
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: FixturelyTokens.navy.withValues(alpha: .79),
+                        borderRadius: BorderRadius.circular(31),
+                      ),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned(
+                            top: 1,
+                            left: 28,
+                            right: 28,
+                            height: 1,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.white.withValues(alpha: .45),
+                                    Colors.transparent,
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          AnimatedBuilder(
+                            animation: _controller,
+                            builder: (context, _) {
+                              final raw = _controller.value;
+                              final eased = reduceMotion
+                                  ? 1.0
+                                  : Curves.elasticOut
+                                        .transform(raw)
+                                        .clamp(-.035, 1.035);
+                              final center =
+                                  (_fromIndex +
+                                          (widget.selectedIndex - _fromIndex) *
+                                              eased) *
+                                      itemWidth +
+                                  itemWidth / 2;
+                              final stretch =
+                                  reduceMotion || !_controller.isAnimating
+                                  ? 0.0
+                                  : math.sin(math.pi * raw) * 10;
+                              final width = itemWidth - 7 + stretch;
+                              return Positioned(
+                                left: center - width / 2,
+                                top: 6,
+                                width: width,
+                                height: 60,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(25),
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        Colors.white.withValues(alpha: .19),
+                                        FixturelyTokens.mint.withValues(
+                                          alpha: .11,
+                                        ),
+                                        Colors.white.withValues(alpha: .055),
+                                      ],
+                                    ),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: .19,
+                                      ),
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: FixturelyTokens.mint.withValues(
+                                          alpha: .13,
+                                        ),
+                                        blurRadius: 14,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          Row(
+                            children: [
+                              for (
+                                var index = 0;
+                                index < _labels.length;
+                                index++
+                              )
+                                Expanded(
+                                  child: _navigationItem(index, reduceMotion),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _navigationItem(int index, bool reduceMotion) {
+    final selected = widget.selectedIndex == index;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: _labels[index],
+      child: InkWell(
+        borderRadius: BorderRadius.circular(25),
+        onTap: () => widget.onSelected(index),
+        child: SizedBox(
+          height: 72,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedBuilder(
+                animation: _controller,
+                builder: (context, child) {
+                  final bounce = selected && !reduceMotion
+                      ? (Curves.elasticOut.transform(_controller.value) - 1) *
+                            .1
+                      : 0.0;
+                  return Transform.scale(
+                    scale: selected ? 1.07 + bounce : 1,
+                    child: child,
+                  );
+                },
+                child: SizedBox(
+                  width: 30,
+                  height: 28,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(
+                        selected ? _icons[index].$2 : _icons[index].$1,
+                        size: 22,
+                        color: selected
+                            ? FixturelyTokens.mint
+                            : Colors.white.withValues(alpha: .72),
+                      ),
+                      if (index == 1 && widget.liveMatchAvailable)
+                        const Positioned(
+                          top: 0,
+                          right: 0,
+                          child: _LivePulseDot(
+                            key: ValueKey('live-navigation-indicator'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: AnimatedDefaultTextStyle(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  curve: Curves.easeOut,
+                  style: TextStyle(
+                    color: selected
+                        ? FixturelyTokens.mint
+                        : Colors.white.withValues(alpha: .72),
+                    fontSize: 10.5,
+                    height: 1,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                  child: Text(
+                    _labels[index],
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LivePulseDot extends StatefulWidget {
+  const _LivePulseDot({super.key});
+
+  @override
+  State<_LivePulseDot> createState() => _LivePulseDotState();
+}
+
+class _LivePulseDotState extends State<_LivePulseDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = .45;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Ada pertandingan live',
+    child: AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => Transform.scale(
+        scale: .84 + _controller.value * .25,
+        child: Opacity(
+          opacity: .65 + _controller.value * .35,
+          child: Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: FixturelyTokens.liveRed,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: FixturelyTokens.liveRed.withValues(alpha: .62),
+                  blurRadius: 6,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class LeagueFilterBar extends StatefulWidget {
+  const LeagueFilterBar({
+    super.key,
+    required this.items,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<MapEntry<String, String?>> items;
+  final String? selected;
+  final ValueChanged<String?> onSelected;
+
+  @override
+  State<LeagueFilterBar> createState() => _LeagueFilterBarState();
+}
+
+class _LeagueFilterBarState extends State<LeagueFilterBar> {
+  final _scrollController = ScrollController();
+  final _keys = <String?, GlobalKey>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureSelectedVisible();
+  }
+
+  @override
+  void didUpdateWidget(covariant LeagueFilterBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected != widget.selected) _ensureSelectedVisible();
+  }
+
+  void _ensureSelectedVisible() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final selectedKey = _keys[widget.selected];
+      final selectedContext = selectedKey?.currentContext;
+      if (selectedContext == null) return;
+      Scrollable.ensureVisible(
+        selectedContext,
+        alignment: .5,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    controller: _scrollController,
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Row(
+      children: [
+        for (final item in widget.items)
+          Padding(
+            key: _keys.putIfAbsent(item.value, GlobalKey.new),
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: Text(item.key),
+              selected: widget.selected == item.value,
+              onSelected: (_) => widget.onSelected(item.value),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
 class MatchSections extends StatelessWidget {
   const MatchSections({
     super.key,
@@ -743,7 +1184,7 @@ class MatchSections extends StatelessWidget {
     final postponed = matches.where((game) => game.st == St.off).toList();
     final sections = <Widget>[];
 
-    if (tab == 0 && liveToday.isNotEmpty) {
+    if (tab == 3 && liveToday.isNotEmpty) {
       sections.add(
         _MatchSection(
           title: 'Live hari ini',
@@ -756,7 +1197,7 @@ class MatchSections extends StatelessWidget {
       );
     }
 
-    if (tab == 1) {
+    if (tab == 0) {
       if (finished.isNotEmpty) {
         sections.add(
           _MatchSection(
@@ -767,13 +1208,46 @@ class MatchSections extends StatelessWidget {
           ),
         );
       }
-    } else {
-      final liveForSection = tab == 2 ? live : liveOutsideFeatured;
+    } else if (tab == 1) {
+      final liveForSection = tab == 3 ? liveOutsideFeatured : live;
       if (liveForSection.isNotEmpty) {
         sections.add(
           _MatchSection(
             title: 'Sedang berlangsung',
             games: liveForSection,
+            live: true,
+            stackedCards: stackedCards,
+            onStackedCardsChanged: onStackedCardsChanged,
+          ),
+        );
+      }
+    } else if (tab == 2) {
+      if (upcoming.isNotEmpty) {
+        sections.add(
+          _MatchSection(
+            title: 'Akan datang',
+            games: upcoming,
+            stackedCards: stackedCards,
+            onStackedCardsChanged: onStackedCardsChanged,
+          ),
+        );
+      }
+      if (postponed.isNotEmpty) {
+        sections.add(
+          _MatchSection(
+            title: 'Ditunda',
+            games: postponed,
+            stackedCards: stackedCards,
+            onStackedCardsChanged: onStackedCardsChanged,
+          ),
+        );
+      }
+    } else {
+      if (liveOutsideFeatured.isNotEmpty) {
+        sections.add(
+          _MatchSection(
+            title: 'Sedang berlangsung',
+            games: liveOutsideFeatured,
             live: true,
             stackedCards: stackedCards,
             onStackedCardsChanged: onStackedCardsChanged,
@@ -816,9 +1290,12 @@ class MatchSections extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.only(top: 24),
         child: Text(
-          tab == 1
-              ? 'Belum ada hasil pertandingan.'
-              : 'Tidak ada pertandingan pada periode ini.',
+          switch (tab) {
+            0 => 'Belum ada hasil pertandingan.',
+            1 => 'Tidak ada pertandingan yang sedang berlangsung.',
+            2 => 'Belum ada jadwal pertandingan.',
+            _ => 'Tidak ada pertandingan favorit pada periode ini.',
+          },
           textAlign: TextAlign.center,
           style: TextStyle(
             color: Theme.of(context).colorScheme.onSurface
