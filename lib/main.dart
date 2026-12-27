@@ -261,7 +261,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
-          title: const Text('Fixturely'),
+          title: Semantics(
+            label: 'Fixturely',
+            child: Image.asset(
+              'assets/branding/fixturely_wordmark.png',
+              width: 150,
+              height: 50,
+              fit: BoxFit.contain,
+              alignment: Alignment.centerLeft,
+            ),
+          ),
           actions: [
             if (tab == 2)
               TextButton.icon(

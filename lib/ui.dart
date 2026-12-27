@@ -71,12 +71,27 @@ class StartupScreen extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'Fixturely',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(
+                        begin: reduceMotion ? 1 : .94,
+                        end: 1,
+                      ),
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 480),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, scale, child) => Opacity(
+                        opacity: scale,
+                        child: Transform.scale(scale: scale, child: child),
+                      ),
+                      child: Center(
+                        child: Image.asset(
+                          'assets/branding/fixturely_wordmark.png',
+                          width: 340,
+                          height: 114,
+                          fit: BoxFit.contain,
+                          semanticLabel: 'Fixturely',
+                        ),
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -209,14 +224,14 @@ class _StartupSkeletonState extends State<_StartupSkeleton>
                   children: [
                     _skeletonCircle(30),
                     const SizedBox(width: 10),
-                    _skeletonBar(.42, 14),
+                    Expanded(child: _skeletonBar(.42, 14)),
                   ],
                 ),
                 Row(
                   children: [
                     _skeletonCircle(30),
                     const SizedBox(width: 10),
-                    _skeletonBar(.56, 14),
+                    Expanded(child: _skeletonBar(.56, 14)),
                   ],
                 ),
               ],

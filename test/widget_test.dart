@@ -373,8 +373,29 @@ void main() {
 
   testWidgets('Home renders without app initialization', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Home()));
-    expect(find.text('Fixturely'), findsOneWidget);
+    expect(find.bySemanticsLabel('Fixturely'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
+  });
+
+  testWidgets('Fixturely wordmark loads on the startup screen', (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StartupScreen(
+          progress: .42,
+          message: 'Memuat data pertandingan',
+          failed: false,
+          onRetry: () {},
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.bySemanticsLabel('Fixturely'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('lineup renders pitch, team switch, and responsive substitutes', (
