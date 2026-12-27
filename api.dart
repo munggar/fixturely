@@ -129,6 +129,22 @@ String ymd(DateTime d) =>
     '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
 DateTime addDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
 
+DateTime jakartaTime(DateTime instant) {
+  final shifted = instant.toUtc().add(const Duration(hours: 7));
+  return DateTime(
+    shifted.year,
+    shifted.month,
+    shifted.day,
+    shifted.hour,
+    shifted.minute,
+    shifted.second,
+    shifted.millisecond,
+    shifted.microsecond,
+  );
+}
+
+DateTime jakartaNow() => jakartaTime(DateTime.now());
+
 String norm(String s) {
   s = s.toLowerCase();
   const from = 'áàäâãéèëêíìïîóòöôõúùüûñç', to = 'aaaaaeeeeiiiiooooouuuunc';
@@ -255,7 +271,7 @@ Future<List<Game>> apiFootball(DateTime day) async {
       if (codeBy(m['league']['id'], 0) != null)
         Game(
           codeBy(m['league']['id'], 0)!,
-          DateTime.parse(m['fixture']['date']).toLocal(),
+          jakartaTime(DateTime.parse(m['fixture']['date'])),
           m['teams']['home']['name'],
           m['teams']['away']['name'],
           status(m['fixture']['status']['short']),
@@ -294,7 +310,7 @@ Future<List<Game>> footballData(DateTime from, DateTime to) async {
     for (final m in matches)
       Game(
         m['competition']['code'],
-        DateTime.parse(m['utcDate']).toLocal(),
+        jakartaTime(DateTime.parse(m['utcDate'])),
         m['homeTeam']['shortName'] ?? m['homeTeam']['name'] ?? '?',
         m['awayTeam']['shortName'] ?? m['awayTeam']['name'] ?? '?',
         status(m['status']),
@@ -339,8 +355,11 @@ Future<List<Game>> sportmonks(DateTime from, DateTime to) async {
         out.add(
           Game(
             code,
-            DateTime.fromMillisecondsSinceEpoch(
-              m['starting_at_timestamp'] * 1000,
+            jakartaTime(
+              DateTime.fromMillisecondsSinceEpoch(
+                m['starting_at_timestamp'] * 1000,
+                isUtc: true,
+              ),
             ),
             team('home'),
             team('away'),
@@ -371,19 +390,23 @@ Future<List<Game>> sportmonks(DateTime from, DateTime to) async {
 }
 
 // Sumber pelengkap. Kunci gratis membatasi jumlah hasil.
+DateTime sportsDbTimestampToJakarta(String value) {
+  var text = value.trim();
+  if (text.endsWith('+00:00')) {
+    text = '${text.substring(0, text.length - 6)}Z';
+  }
+  final hasZone = RegExp(r'(?:Z|[+-]\d{2}:?\d{2})$').hasMatch(text);
+  return jakartaTime(DateTime.parse(hasZone ? text : '${text}Z'));
+}
+
 Future<List<Game>> sportsDb(DateTime day) async {
   final j = await getJson('v1/sportsdb/events', {'date': ymd(day)});
-  DateTime parseTimestamp(dynamic timestamp) {
-    final text = '$timestamp'.replaceAll('+00:00', '');
-    return DateTime.parse('${text}Z').toLocal();
-  }
-
   return [
     for (final m in j['events'] ?? [])
       if (codeBy(m['idLeague'], 2) != null && m['strTimestamp'] != null)
         Game(
           codeBy(m['idLeague'], 2)!,
-          parseTimestamp(m['strTimestamp']),
+          sportsDbTimestampToJakarta('${m['strTimestamp']}'),
           m['strHomeTeam'],
           m['strAwayTeam'],
           status(m['strStatus'] ?? 'NS'),
@@ -394,6 +417,43 @@ Future<List<Game>> sportsDb(DateTime day) async {
           source: 'TheSportsDB',
         ),
   ];
+}
+
+List<Game> mergeProviderGames(
+  List<List<Game>> providerResults, {
+  required DateTime from,
+  required DateTime to,
+}) {
+  final all = <Game>[];
+  for (final game in providerResults.expand((result) => result)) {
+    final index = all.indexWhere(
+      (existing) =>
+          existing.league == game.league &&
+          existing.time.difference(game.time).inMinutes.abs() <= 15 &&
+          sameTeam(existing.home, game.home) &&
+          sameTeam(existing.away, game.away),
+    );
+    if (index < 0) {
+      all.add(game);
+      continue;
+    }
+
+    // Provider ordering is intentional: the first provider is authoritative.
+    // Fallbacks only fill missing fields. Scores and status remain owned by
+    // the first available provider for this fixture and refresh from that
+    // provider on the next fetch.
+    final preferred = all[index];
+    preferred.hg ??= game.hg;
+    preferred.ag ??= game.ag;
+    preferred.homeLogo ??= game.homeLogo;
+    preferred.awayLogo ??= game.awayLogo;
+  }
+  final end = addDays(to, 1);
+  all.removeWhere(
+    (game) => game.time.isBefore(from) || !game.time.isBefore(end),
+  );
+  all.sort((a, b) => a.time.compareTo(b.time));
+  return all;
 }
 
 class Result {
@@ -455,7 +515,7 @@ Future<Result> fetchGames(
   }
 
   // API-Football hanya untuk satu tanggal (hari ini bila rentang) agar hemat kuota
-  final now = DateTime.now();
+  final now = jakartaNow();
   final day = from == to ? from : DateTime(now.year, now.month, now.day);
   // Urutan = prioritas data
   final lists = await Future.wait([
@@ -464,29 +524,7 @@ Future<Result> fetchGames(
     safe('Sportmonks', () => sportmonks(from, to)),
     safe('TheSportsDB', () => sportsDb(day)),
   ]);
-  final all = <Game>[];
-  for (final g in lists.expand((l) => l)) {
-    final i = all.indexWhere(
-      (x) =>
-          x.league == g.league &&
-          x.time.difference(g.time).inMinutes.abs() <= 15 &&
-          sameTeam(x.home, g.home) &&
-          sameTeam(x.away, g.away),
-    );
-    if (i < 0) {
-      all.add(g);
-    } else {
-      final x = all[i];
-      x.hg ??= g.hg;
-      x.ag ??= g.ag;
-      x.homeLogo ??= g.homeLogo;
-      x.awayLogo ??= g.awayLogo;
-      if (x.st == St.upcoming) x.st = g.st;
-    }
-  }
-  final end = addDays(to, 1);
-  all.removeWhere((g) => g.time.isBefore(from) || !g.time.isBefore(end));
-  all.sort((a, b) => a.time.compareTo(b.time));
+  final all = mergeProviderGames(lists, from: from, to: to);
   final res = Result(all, errors, successfulSources: successfulSources);
   if (errors.isEmpty || successfulSources > 0) {
     final cutoff = DateTime.now().subtract(const Duration(hours: 1));
@@ -509,16 +547,18 @@ Future<Map<String, dynamic>?> matchDetail(
   Game game, {
   http.Client? client,
 }) async {
+  Map<String, dynamic>? preferred;
   if (game.afId != null) {
     try {
       final data = await detail(game.afId!);
       if (data != null && _detailHasContent(data)) {
-        return {
-          ...data,
-          '_source': 'API-Football',
-          '_confidence': 'utama',
-          '_verifiedAt': DateTime.now().toIso8601String(),
-        };
+        preferred = data;
+        if (_detailHasAllSections(data)) {
+          return mergeMatchDetailData(
+            preferred: data,
+            preferredSource: 'API-Football',
+          );
+        }
       }
     } catch (_) {
       // Free public sources below can still provide a useful match report.
@@ -535,15 +575,77 @@ Future<Map<String, dynamic>?> matchDetail(
   ]..sort((a, b) => _detailScore(b.$2).compareTo(_detailScore(a.$2)));
   for (final (source, data) in candidates) {
     if (data != null && _detailHasContent(data)) {
-      return {
-        ...data,
-        '_source': source,
-        '_confidence': 'pelengkap publik',
-        '_verifiedAt': DateTime.now().toIso8601String(),
-      };
+      return mergeMatchDetailData(
+        preferred: preferred,
+        preferredSource: preferred == null ? null : 'API-Football',
+        fallback: data,
+        fallbackSource: source,
+      );
     }
   }
-  return null;
+  return preferred == null
+      ? null
+      : mergeMatchDetailData(
+          preferred: preferred,
+          preferredSource: 'API-Football',
+        );
+}
+
+bool _detailHasAllSections(Map<String, dynamic> value) =>
+    (value['events'] as List?)?.isNotEmpty == true &&
+    (value['statistics'] as List?)?.any(
+          (team) => (team['statistics'] as List?)?.isNotEmpty == true,
+        ) ==
+        true &&
+    (value['lineups'] as List?)?.any(
+          (team) =>
+              (team['startXI'] as List?)?.isNotEmpty == true ||
+              (team['substitutes'] as List?)?.isNotEmpty == true,
+        ) ==
+        true;
+
+Map<String, dynamic> mergeMatchDetailData({
+  required Map<String, dynamic>? preferred,
+  required String? preferredSource,
+  Map<String, dynamic>? fallback,
+  String? fallbackSource,
+}) {
+  final merged = <String, dynamic>{...?preferred, ...?fallback};
+  if (preferred != null) {
+    for (final field in const ['matchStatus', 'fixture', 'goals', 'score']) {
+      if (preferred[field] != null) merged[field] = preferred[field];
+    }
+  }
+  final provenance = <String, String>{};
+  for (final field in const ['events', 'statistics', 'lineups']) {
+    final preferredData = preferred?[field];
+    final fallbackData = fallback?[field];
+    final preferredHasData = preferredData is List && preferredData.isNotEmpty;
+    final fallbackHasData = fallbackData is List && fallbackData.isNotEmpty;
+    if (preferredHasData) {
+      merged[field] = preferredData;
+      if (preferredSource != null) provenance[field] = preferredSource;
+    } else if (fallbackHasData) {
+      merged[field] = fallbackData;
+      if (fallbackSource != null) provenance[field] = fallbackSource;
+    }
+  }
+  final selectedSources = <String>[
+    if (preferredSource != null && provenance.containsValue(preferredSource))
+      preferredSource,
+    if (fallbackSource != null && provenance.containsValue(fallbackSource))
+      fallbackSource,
+  ];
+  final hasPreferredData = provenance.values.contains(preferredSource);
+  merged['_source'] = selectedSources.join(' + ');
+  merged['_confidence'] = hasPreferredData && selectedSources.length > 1
+      ? 'campuran; data utama dipertahankan'
+      : hasPreferredData
+      ? 'utama'
+      : 'pelengkap publik';
+  merged['_provenance'] = provenance;
+  merged['_verifiedAt'] = DateTime.now().toIso8601String();
+  return merged;
 }
 
 bool _detailHasContent(Map<String, dynamic> value) {

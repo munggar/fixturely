@@ -6,8 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'notif.dart';
+import 'theme.dart';
 
-const mint = Color(0xFF8CF5D2);
+const mint = FixturelyTokens.mint;
 
 class Backdrop extends StatelessWidget {
   const Backdrop({super.key, required this.child});
@@ -20,19 +21,18 @@ class Backdrop extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: RadialGradient(
-          colors: [c.withValues(alpha: .55), c.withValues(alpha: 0)],
+          colors: [c.withValues(alpha: .34), c.withValues(alpha: 0)],
         ),
       ),
     ),
   );
   @override
   Widget build(BuildContext context) => Container(
-    color: const Color(0xFF0B1730),
+    color: FixturelyTokens.navy,
     child: Stack(
       children: [
-        orb(const Alignment(-1.6, -.9), const Color(0xFF2FD6B0)),
-        orb(const Alignment(1.7, -.1), const Color(0xFF6C63FF)),
-        orb(const Alignment(-.8, 1.3), const Color(0xFF2E8BFF)),
+        orb(const Alignment(-1.5, -.9), FixturelyTokens.mint),
+        orb(const Alignment(1.5, .65), FixturelyTokens.blue),
         child,
       ],
     ),
@@ -292,11 +292,11 @@ class Glass extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: ClipRRect(
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(FixturelyTokens.radiusPanel),
       child: Material(
-        color: const Color(0xD91A2C3B),
+        color: FixturelyTokens.surface.withValues(alpha: .92),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(FixturelyTokens.radiusPanel),
           side: BorderSide(color: Colors.white.withValues(alpha: .14)),
         ),
         child: InkWell(
@@ -649,9 +649,9 @@ class MatchCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(FixturelyTokens.radiusCard),
         child: Material(
-          color: const Color(0xE9162938),
+          color: FixturelyTokens.surface.withValues(alpha: .94),
           child: InkWell(
             onTap: interactive
                 ? () => Navigator.of(context).push<void>(
@@ -796,7 +796,7 @@ class MatchSections extends StatelessWidget {
         .where((game) => league == null || game.league == league)
         .toList();
     final live = matches.where((game) => game.st == St.live).toList();
-    final now = DateTime.now();
+    final now = jakartaNow();
     final liveToday = live
         .where(
           (game) =>
@@ -1013,12 +1013,32 @@ class _InteractiveMatchStackState extends State<_InteractiveMatchStack>
 
   void _advance() {
     if (_index >= widget.games.length) return;
+    final hasNext = _index + 1 < widget.games.length;
+    final enterOffset = hasNext && !_reduceMotion
+        ? -_exitDirection * 24
+        : Offset.zero;
+    _spring
+      ..stop()
+      ..value = 0;
     setState(() {
       _history.add(_index);
       _index++;
-      _drag = Offset.zero;
+      _drag = enterOffset;
       _exiting = false;
     });
+    if (enterOffset == Offset.zero) return;
+    _spring
+        .animateWith(
+          SpringSimulation(
+            const SpringDescription(mass: 1, stiffness: 420, damping: 34),
+            0,
+            1,
+            0,
+          ),
+        )
+        .whenComplete(() {
+          if (mounted) setState(() => _drag = Offset.zero);
+        });
   }
 
   void _startExit(Offset direction, double velocity, Size size) {
@@ -1128,22 +1148,25 @@ class _InteractiveMatchStackState extends State<_InteractiveMatchStack>
 
   Widget _underCard({required int depth}) => Positioned.fill(
     child: IgnorePointer(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(depth * 14, depth * 7, depth * 14, 1),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: depth == 1
-                ? const Color(0xFF193441)
-                : const Color(0xFF132A38),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withValues(alpha: .1)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: .12),
-                blurRadius: 14,
-                offset: const Offset(0, 7),
-              ),
-            ],
+      child: Transform.translate(
+        offset: Offset(-_drag.dx * .035 / depth, -_drag.dy * .025 / depth),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(depth * 14, depth * 7, depth * 14, 1),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: depth == 1
+                  ? const Color(0xFF193441)
+                  : const Color(0xFF132A38),
+              borderRadius: BorderRadius.circular(FixturelyTokens.radiusCard),
+              border: Border.all(color: Colors.white.withValues(alpha: .1)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: .12),
+                  blurRadius: 14,
+                  offset: const Offset(0, 7),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1154,123 +1177,139 @@ class _InteractiveMatchStackState extends State<_InteractiveMatchStack>
   Widget build(BuildContext context) {
     final games = widget.games;
     final ended = games.isNotEmpty && _index >= games.length;
-    final viewportWidth = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final stackHeight =
-        (viewportWidth * .38).clamp(184.0, 220.0) +
-        ((textScale - 1) * 38).clamp(0.0, 36.0);
     final dotDuration = _reduceMotion
         ? Duration.zero
         : const Duration(milliseconds: 180);
-    return Column(
-      children: [
-        SizedBox(
-          height: stackHeight,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final size = Size(constraints.maxWidth, constraints.maxHeight);
-              return Stack(
-                clipBehavior: Clip.none,
-                fit: StackFit.expand,
-                children: [
-                  if (games.length > 2 && !ended) _underCard(depth: 2),
-                  if (games.length > 1 && !ended) _underCard(depth: 1),
-                  if (games.isEmpty)
-                    _stackMessage('Tidak ada pertandingan di bagian ini')
-                  else if (ended)
-                    _stackMessage('Semua pertandingan sudah dilihat')
-                  else
-                    AnimatedBuilder(
-                      animation: _spring,
-                      builder: (context, _) {
-                        final springProgress = _spring.value.clamp(0.0, 1.0);
-                        final offset = _exiting
-                            ? _drag +
-                                  _exitDirection *
-                                      (size.longestSide * 1.35 * springProgress)
-                            : _drag * (1 - springProgress);
-                        final rotation = _reduceMotion
-                            ? 0.0
-                            : (offset.dx / size.width * .08).clamp(-.08, .08);
-                        return GestureDetector(
-                          key: const ValueKey('interactive-match-card'),
-                          behavior: HitTestBehavior.opaque,
-                          onHorizontalDragStart: _onDragStart,
-                          onVerticalDragStart: _onDragStart,
-                          onHorizontalDragUpdate: _onDragUpdate,
-                          onVerticalDragUpdate: _onDragUpdate,
-                          onHorizontalDragEnd: (details) =>
-                              _onDragEnd(details, size),
-                          onVerticalDragEnd: (details) =>
-                              _onDragEnd(details, size),
-                          onHorizontalDragCancel: _animateBack,
-                          onVerticalDragCancel: _animateBack,
-                          child: Transform.translate(
-                            offset: _reduceMotion ? Offset.zero : offset,
-                            child: Transform.rotate(
-                              angle: rotation,
-                              child: Transform.scale(
-                                scale:
-                                    1 -
-                                    (offset.distance / size.longestSide * .025)
-                                        .clamp(0.0, .025),
-                                child: MatchCard(
-                                  games[_index],
-                                  key: ValueKey(games[_index].key),
-                                  featured: widget.featured,
-                                  heroEnabled: widget.heroEnabled,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final stackHeight =
+            (availableWidth * .38).clamp(184.0, 220.0) +
+            ((textScale - 1) * 38).clamp(0.0, 36.0);
+        return Column(
+          children: [
+            SizedBox(
+              height: stackHeight,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final size = Size(
+                    constraints.maxWidth,
+                    constraints.maxHeight,
+                  );
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    fit: StackFit.expand,
+                    children: [
+                      if (games.length > 2 && !ended) _underCard(depth: 2),
+                      if (games.length > 1 && !ended) _underCard(depth: 1),
+                      if (games.isEmpty)
+                        _stackMessage('Tidak ada pertandingan di bagian ini')
+                      else if (ended)
+                        _stackMessage('Semua pertandingan sudah dilihat')
+                      else
+                        AnimatedBuilder(
+                          animation: _spring,
+                          builder: (context, _) {
+                            final springProgress = _spring.value;
+                            final offset = _exiting
+                                ? _drag +
+                                      _exitDirection *
+                                          (size.longestSide *
+                                              1.35 *
+                                              springProgress)
+                                : _drag * (1 - springProgress);
+                            final rotation = _reduceMotion
+                                ? 0.0
+                                : (offset.dx / size.width * .08).clamp(
+                                    -.08,
+                                    .08,
+                                  );
+                            return GestureDetector(
+                              key: const ValueKey('interactive-match-card'),
+                              behavior: HitTestBehavior.opaque,
+                              onHorizontalDragStart: _onDragStart,
+                              onVerticalDragStart: _onDragStart,
+                              onHorizontalDragUpdate: _onDragUpdate,
+                              onVerticalDragUpdate: _onDragUpdate,
+                              onHorizontalDragEnd: (details) =>
+                                  _onDragEnd(details, size),
+                              onVerticalDragEnd: (details) =>
+                                  _onDragEnd(details, size),
+                              onHorizontalDragCancel: _animateBack,
+                              onVerticalDragCancel: _animateBack,
+                              child: Transform.translate(
+                                offset: _reduceMotion ? Offset.zero : offset,
+                                child: Transform.rotate(
+                                  angle: rotation,
+                                  child: Transform.scale(
+                                    scale:
+                                        1 -
+                                        (offset.distance /
+                                                size.longestSide *
+                                                .025)
+                                            .clamp(0.0, .025),
+                                    child: MatchCard(
+                                      games[_index],
+                                      key: ValueKey(games[_index].key),
+                                      featured: widget.featured,
+                                      heroEnabled: widget.heroEnabled,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                        );
-                      },
+                            );
+                          },
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            if (games.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: 'Pertandingan sebelumnya',
+                    onPressed: _index > 0 ? _previous : null,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                  AnimatedContainer(
+                    duration: dotDuration,
+                    width: 16,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: mint,
+                      borderRadius: BorderRadius.circular(8),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    ended
+                        ? '${games.length} / ${games.length}'
+                        : '${_index + 1} / ${games.length}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                  IconButton(
+                    tooltip: 'Pertandingan berikutnya',
+                    onPressed: ended ? null : _next,
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                  IconButton(
+                    tooltip: 'Urungkan',
+                    onPressed: _history.isEmpty ? null : _undo,
+                    icon: const Icon(Icons.undo_rounded, size: 18),
+                  ),
                 ],
-              );
-            },
-          ),
-        ),
-        if (games.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                tooltip: 'Pertandingan sebelumnya',
-                onPressed: _index > 0 ? _previous : null,
-                icon: const Icon(Icons.chevron_left_rounded),
-              ),
-              AnimatedContainer(
-                duration: dotDuration,
-                width: 16,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: mint,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                ended
-                    ? '${games.length} / ${games.length}'
-                    : '${_index + 1} / ${games.length}',
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-              IconButton(
-                tooltip: 'Pertandingan berikutnya',
-                onPressed: ended ? null : _next,
-                icon: const Icon(Icons.chevron_right_rounded),
-              ),
-              IconButton(
-                tooltip: 'Urungkan',
-                onPressed: _history.isEmpty ? null : _undo,
-                icon: const Icon(Icons.undo_rounded, size: 18),
               ),
             ],
-          ),
-        ],
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -1415,7 +1454,7 @@ class _MatchLineupViewState extends State<MatchLineupView>
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: const Color(0xD91A2C3B),
+                        color: FixturelyTokens.surface.withValues(alpha: .92),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
                           color: Colors.white.withValues(alpha: .12),
@@ -1826,7 +1865,7 @@ class _SubstituteTile extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 66),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       decoration: BoxDecoration(
-        color: const Color(0xD91A2C3B),
+        color: FixturelyTokens.surface.withValues(alpha: .92),
         borderRadius: BorderRadius.circular(15),
         border: Border.all(color: Colors.white.withValues(alpha: .09)),
       ),
@@ -1900,7 +1939,7 @@ class _LineupEmptyCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
-      color: const Color(0xD91A2C3B),
+      color: FixturelyTokens.surface.withValues(alpha: .92),
       borderRadius: BorderRadius.circular(18),
       border: Border.all(color: Colors.white.withValues(alpha: .1)),
     ),
@@ -2298,7 +2337,7 @@ class _StatisticsHeader extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(15),
     decoration: BoxDecoration(
-      color: const Color(0xD91A2C3B),
+      color: FixturelyTokens.surface.withValues(alpha: .92),
       borderRadius: BorderRadius.circular(20),
       border: Border.all(color: Colors.white.withValues(alpha: .12)),
       boxShadow: [
@@ -3489,7 +3528,7 @@ class _TimelineEventCard extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: 9),
     padding: const EdgeInsets.fromLTRB(11, 10, 11, 10),
     decoration: BoxDecoration(
-      color: const Color(0xD91A2C3B),
+      color: FixturelyTokens.surface.withValues(alpha: .92),
       borderRadius: BorderRadius.circular(15),
       border: Border.all(color: accent.withValues(alpha: .17)),
     ),
@@ -3909,8 +3948,12 @@ class _DetailState extends State<DetailPage>
           final data = snapshot.data;
           final events = data?['events'] as List? ?? const [];
           final source = data?['_source'];
-          final verifiedAt = DateTime.tryParse('${data?['_verifiedAt'] ?? ''}')
-              ?.toLocal();
+          final rawVerifiedAt = DateTime.tryParse(
+            '${data?['_verifiedAt'] ?? ''}',
+          );
+          final verifiedAt = rawVerifiedAt == null
+              ? null
+              : jakartaTime(rawVerifiedAt);
           final time = verifiedAt == null
               ? ''
               : ' • ${verifiedAt.hour.toString().padLeft(2, '0')}:'
