@@ -7,6 +7,7 @@ import 'api.dart';
 import 'notif.dart';
 import 'theme.dart';
 import 'ui.dart';
+import 'match_date_filter.dart';
 
 List<Game> favoriteFixtures(Iterable<Game> games, Set<String> favoriteTeams) =>
     games
@@ -110,12 +111,10 @@ class _FixturelyAppState extends State<FixturelyApp> {
         }
       }
       _setProgress(attempt, .14, 'Mengambil jadwal pertandingan');
-      final now = jakartaNow();
-      final today = DateTime(now.year, now.month, now.day);
+      final range = MatchDateFilter.all.resolve(tab: 0);
       final result = await fetchGames(
-        addDays(today, -3),
-        addDays(today, 14),
-        force: true,
+        range.$1,
+        range.$2,
         onProgress: (completed, total, source) {
           final sourceProgress = total == 0 ? 0.0 : completed / total;
           _setProgress(
@@ -201,30 +200,125 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   int tab = 0;
   String? league;
-  DateTime date = jakartaNow();
   late Future<Result> future = widget.initialResult == null
       ? load()
       : Future.value(widget.initialResult);
   Timer? timer;
   bool busy = false;
   bool? _localDarkMode;
+  bool _stackedCards = true;
+  MatchDateFilter _dateFilter = MatchDateFilter.all;
+  StreamSubscription<MatchUpdate>? _matchSubscription;
+  MatchFeedWatch? _feedWatch;
+  String? _activeQueryKey;
+  Result? _realtimeResult;
+  Result? _retainedResult;
 
   bool get _darkMode => _localDarkMode ?? widget.isDarkMode;
 
   @override
   void initState() {
     super.initState();
+    _retainedResult = widget.initialResult;
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_restoreCardLayoutPreference());
+    unawaited(_restoreDateFilterPreference());
+    _matchSubscription = matchUpdates.listen((update) {
+      if (!mounted || update.key != _activeQueryKey) return;
+      setState(() => _realtimeResult = update.result);
+    });
+    _startMatchWatch();
     timer = Timer.periodic(const Duration(seconds: 90), (_) {
       unawaited(_pollAndRefresh());
     });
     unawaited(_pollAndRefresh());
   }
 
+  Future<void> _restoreCardLayoutPreference() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final stacked = preferences.getBool('fixturely_stacked_cards') ?? true;
+      if (mounted && stacked != _stackedCards) {
+        setState(() => _stackedCards = stacked);
+      }
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'Fixturely card layout preference',
+        ),
+      );
+    }
+  }
+
+  Future<void> _setStackedCards(bool stacked) async {
+    if (_stackedCards != stacked) setState(() => _stackedCards = stacked);
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool('fixturely_stacked_cards', stacked);
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'Fixturely card layout preference',
+        ),
+      );
+    }
+  }
+
+  Future<void> _restoreDateFilterPreference() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final restored = MatchDateFilter.decode(
+        preferences.getString('fixturely_date_filter'),
+      );
+      if (!mounted || restored.encode() == _dateFilter.encode()) return;
+      setState(() {
+        _dateFilter = restored;
+        _realtimeResult = null;
+        future = load();
+      });
+      _startMatchWatch();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'Fixturely date filter preference',
+        ),
+      );
+    }
+  }
+
+  Future<void> _setDateFilter(MatchDateFilter filter) async {
+    if (filter.encode() == _dateFilter.encode()) return;
+    setState(() {
+      _dateFilter = filter;
+      _realtimeResult = null;
+      future = load();
+    });
+    _startMatchWatch();
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString('fixturely_date_filter', filter.encode());
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'Fixturely date filter preference',
+        ),
+      );
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_pollAndRefresh());
+      _startMatchWatch();
     }
   }
 
@@ -233,7 +327,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     busy = true;
     try {
       await poll();
-      if (mounted) refresh();
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -250,33 +343,40 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   void dispose() {
     timer?.cancel();
+    unawaited(_matchSubscription?.cancel());
+    unawaited(_feedWatch?.close());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   Future<Result> load({bool force = false}) {
     if (tab == 4) return Future.value(Result(const [], const []));
-    final n = jakartaNow();
-    final today = DateTime(n.year, n.month, n.day);
-    final d = DateTime(date.year, date.month, date.day);
-    return tab == 2
-        ? fetchGames(d, d, force: force)
-        : tab == 1
-        ? fetchGames(addDays(today, -14), today, force: force)
-        : fetchGames(addDays(today, -3), addDays(today, 14), force: force);
+    final range = _dateFilter.resolve(tab: tab);
+    _activeQueryKey = gameQueryKey(range.$1, range.$2);
+    return fetchGames(range.$1, range.$2, force: force);
   }
 
-  void refresh({bool force = false}) => setState(() {
-    future = load(force: force);
-  });
+  void _startMatchWatch() {
+    if (tab == 4) {
+      unawaited(_feedWatch?.close());
+      _feedWatch = null;
+      return;
+    }
+    final range = _dateFilter.resolve(tab: tab);
+    _activeQueryKey = gameQueryKey(range.$1, range.$2);
+    unawaited(_feedWatch?.close());
+    _feedWatch = watchMatchRange(range.$1, range.$2);
+  }
 
   void _selectTab(int index) {
     if (tab == index) return;
     setState(() {
       tab = index;
       league = null;
+      _realtimeResult = null;
       future = load();
     });
+    _startMatchWatch();
   }
 
   void _setTheme(bool darkMode) {
@@ -298,6 +398,28 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   );
 
   List<Widget> body(Result r) => [
+    if (r.syncedAt != null)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          children: [
+            Icon(
+              r.cacheState == 'local-stale' || r.cacheState == 'stale'
+                  ? Icons.cloud_off_outlined
+                  : Icons.sync_rounded,
+              size: 15,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              r.cacheState == 'local-stale' || r.cacheState == 'stale'
+                  ? 'Menampilkan data tersimpan · sinkronisasi berjalan'
+                  : 'Diperbarui ${_formatSyncTime(r.syncedAt!)} WIB',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
     if (r.errors.isNotEmpty)
       Glass(child: Text('Sebagian sumber gagal:\n${r.errors.join('\n')}')),
     if (tab == 3)
@@ -311,11 +433,23 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           if (favoriteGames.isEmpty) {
             return const _NoFavoriteFixtures();
           }
-          return MatchSections(games: favoriteGames, tab: 0, league: league);
+          return MatchSections(
+            games: favoriteGames,
+            tab: 0,
+            league: league,
+            stackedCards: _stackedCards,
+            onStackedCardsChanged: _setStackedCards,
+          );
         },
       )
     else
-      MatchSections(games: r.games, tab: tab, league: league),
+      MatchSections(
+        games: r.games,
+        tab: tab,
+        league: league,
+        stackedCards: _stackedCards,
+        onStackedCardsChanged: _setStackedCards,
+      ),
   ];
 
   @override
@@ -392,25 +526,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               alignment: Alignment.centerLeft,
             ),
           ),
-          actions: [
-            if (tab == 2)
-              TextButton.icon(
-                icon: const Icon(Icons.calendar_month),
-                label: Text(ymd(date)),
-                onPressed: () async {
-                  final d = await showDatePicker(
-                    context: context,
-                    initialDate: date,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime(2035),
-                  );
-                  if (d != null) {
-                    date = DateTime(d.year, d.month, d.day);
-                    refresh();
-                  }
-                },
-              ),
-          ],
         ),
         body: LayoutBuilder(
           builder: (context, constraints) {
@@ -419,7 +534,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 constraints: const BoxConstraints(maxWidth: 840),
                 child: Column(
                   children: [
-                    if (tab != 4)
+                    if (tab != 4) ...[
+                      MatchDateFilterBar(
+                        value: _dateFilter,
+                        onChanged: (filter) =>
+                            unawaited(_setDateFilter(filter)),
+                      ),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -431,62 +551,88 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           ],
                         ),
                       ),
+                    ],
                     Expanded(
                       child: tab == 4
                           ? _SettingsPage(
                               isDarkMode: _darkMode,
                               onThemeChanged: _setTheme,
                             )
-                          : RefreshIndicator(
-                              onRefresh: () async {
-                                refresh(force: true);
-                                await future;
-                              },
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 240),
-                                reverseDuration: const Duration(
-                                  milliseconds: 160,
-                                ),
-                                switchInCurve: Curves.easeOutCubic,
-                                switchOutCurve: Curves.easeInCubic,
-                                transitionBuilder: (child, animation) =>
-                                    FadeTransition(
-                                      opacity: animation,
-                                      child: SlideTransition(
-                                        position: Tween<Offset>(
-                                          begin: const Offset(0, .012),
-                                          end: Offset.zero,
-                                        ).animate(animation),
-                                        child: child,
-                                      ),
+                          : AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 240),
+                              reverseDuration: const Duration(
+                                milliseconds: 160,
+                              ),
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, animation) =>
+                                  FadeTransition(
+                                    opacity: animation,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: const Offset(0, .012),
+                                        end: Offset.zero,
+                                      ).animate(animation),
+                                      child: child,
                                     ),
-                                child: FutureBuilder<Result>(
-                                  key: ValueKey('$tab-$league-${ymd(date)}'),
-                                  future: future,
-                                  initialData: widget.initialResult,
-                                  builder: (_, s) {
-                                    if (s.connectionState !=
-                                        ConnectionState.done) {
-                                      return const Center(
-                                        key: ValueKey('loading'),
-                                        child: CircularProgressIndicator(),
-                                      );
-                                    }
-                                    return ListView(
-                                      key: const ValueKey('matches'),
-                                      padding: const EdgeInsets.all(16),
-                                      children: s.hasData
-                                          ? body(s.data!)
-                                          : [
-                                              Text(
-                                                s.hasError
-                                                    ? 'Gagal memuat: ${s.error}'
-                                                    : 'Gagal memuat. Tarik untuk mencoba lagi.',
-                                              ),
-                                            ],
+                                  ),
+                              child: FutureBuilder<Result>(
+                                future: future,
+                                initialData: widget.initialResult,
+                                builder: (_, s) {
+                                  final receivedResult =
+                                      _realtimeResult ?? s.data;
+                                  if (receivedResult != null &&
+                                      (receivedResult.successfulSources > 0 ||
+                                          receivedResult.games.isNotEmpty)) {
+                                    _retainedResult = receivedResult;
+                                  }
+                                  final failedEmptyResult =
+                                      receivedResult != null &&
+                                      receivedResult.successfulSources == 0 &&
+                                      receivedResult.games.isEmpty;
+                                  final currentResult = failedEmptyResult
+                                      ? _retainedResult
+                                      : receivedResult ?? _retainedResult;
+                                  if (currentResult == null &&
+                                      s.connectionState !=
+                                          ConnectionState.done) {
+                                    return const Center(
+                                      key: ValueKey('loading'),
+                                      child: CircularProgressIndicator(),
                                     );
-                                  },
-                                ),
+                                  }
+                                  if (currentResult == null) {
+                                    return Center(
+                                      child: Text(
+                                        s.hasError
+                                            ? 'Gagal memuat pertandingan: ${s.error}'
+                                            : 'Data pertandingan belum tersedia.',
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    );
+                                  }
+                                  final visibleResult = Result(
+                                    currentResult.games
+                                        .where(
+                                          (game) => _dateFilter.includes(
+                                            game,
+                                            tab: tab,
+                                          ),
+                                        )
+                                        .toList(),
+                                    currentResult.errors,
+                                    successfulSources:
+                                        currentResult.successfulSources,
+                                    syncedAt: currentResult.syncedAt,
+                                    cacheState: currentResult.cacheState,
+                                  );
+                                  return ListView(
+                                    key: ValueKey('matches-$tab'),
+                                    padding: const EdgeInsets.all(16),
+                                    children: body(visibleResult),
+                                  );
+                                },
                               ),
                             ),
                     ),
@@ -522,6 +668,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+String _formatSyncTime(DateTime time) {
+  final local = jakartaTime(time);
+  return '${'${local.hour}'.padLeft(2, '0')}:${'${local.minute}'.padLeft(2, '0')}';
 }
 
 class _SettingsPage extends StatelessWidget {

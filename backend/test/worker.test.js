@@ -209,3 +209,191 @@ test('still blocks non-local browser origins when the allowlist is empty', async
   );
   assert.equal(response.status, 403);
 });
+
+test('aggregates providers, deduplicates fixtures, and preserves the primary score/status', async () => {
+  const date = '2027-07-20';
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    const upstream = new URL(url);
+    calls.push(upstream);
+    if (upstream.hostname === 'v3.football.api-sports.io') {
+      const league = upstream.searchParams.get('league');
+      return new Response(JSON.stringify({
+        paging: { current: 1, total: 1 },
+        response: league === '39' ? [{
+          fixture: { id: 901, date: `${date}T18:00:00Z`, status: { short: '1H' } },
+          league: { id: 39 },
+          teams: {
+            home: { name: 'Arsenal', logo: 'https://media.api-sports.io/football/teams/42.png' },
+            away: { name: 'Chelsea', logo: 'https://media.api-sports.io/football/teams/49.png' },
+          },
+          goals: { home: 1, away: 0 },
+        }] : [],
+      }));
+    }
+    if (upstream.hostname === 'api.football-data.org') {
+      return new Response(JSON.stringify({
+        resultSet: { count: 1 },
+        matches: [{
+          utcDate: `${date}T18:00:00Z`,
+          status: 'FINISHED',
+          competition: { code: 'PL' },
+          homeTeam: { name: 'Arsenal FC', crest: 'https://crests.football-data.org/42.png' },
+          awayTeam: { name: 'Chelsea FC', crest: 'https://crests.football-data.org/49.png' },
+          score: { fullTime: { home: 4, away: 3 } },
+        }],
+      }));
+    }
+    if (upstream.hostname === 'api.sportmonks.com') {
+      return new Response(JSON.stringify({
+        data: [{
+          league_id: 8,
+          starting_at_timestamp: Date.parse(`${date}T18:00:00Z`) / 1000,
+          participants: [
+            { name: 'Arsenal', meta: { location: 'home' } },
+            { name: 'Chelsea', meta: { location: 'away' } },
+          ],
+          scores: [],
+          state: { developer_name: 'FT' },
+        }],
+        pagination: { has_more: false },
+      }));
+    }
+    if (upstream.hostname === 'www.thesportsdb.com') {
+      return new Response(JSON.stringify({ events: [{
+        idLeague: '4328',
+        strTimestamp: `${date}T18:00:00Z`,
+        strHomeTeam: 'Arsenal',
+        strAwayTeam: 'Chelsea',
+        strStatus: 'Finished',
+      }] }));
+    }
+    if (upstream.hostname === 'site.api.espn.com') {
+      return new Response(JSON.stringify({ events: [] }));
+    }
+    assert.fail(`Unexpected upstream ${upstream.hostname}`);
+  };
+  try {
+    const response = await worker.fetch(
+      new Request(`https://fixturely.example/v1/matches?from=${date}&to=${date}`),
+      {
+        API_FOOTBALL_API_KEY: 'api-football-secret',
+        FOOTBALL_DATA_API_KEY: 'football-data-secret',
+        SPORTMONKS_API_KEY: 'sportmonks-secret',
+        LIMITER: limiter,
+      },
+    );
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.games.length, 1);
+    assert.equal(payload.games[0].home, 'Arsenal');
+    assert.equal(payload.games[0].away, 'Chelsea');
+    assert.equal(payload.games[0].status, 'live');
+    assert.equal(payload.games[0].hg, 1);
+    assert.equal(payload.games[0].ag, 0);
+    assert.equal(payload.games[0].afId, 901);
+    assert.ok(payload.games[0].homeLogo);
+    assert.equal(payload.games[0].sources.length, 4);
+    assert.equal(payload.cacheState, 'miss');
+    assert.equal(calls.filter((url) => url.hostname === 'v3.football.api-sports.io').length, 5);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('aggregated match endpoint paginates API-Football fixtures', async () => {
+  const date = '2027-08-02';
+  const requestedPages = [];
+  globalThis.fetch = async (url) => {
+    const upstream = new URL(url);
+    if (upstream.hostname === 'v3.football.api-sports.io') {
+      if (upstream.searchParams.get('league') === '39') {
+        requestedPages.push(Number(upstream.searchParams.get('page')));
+        return new Response(JSON.stringify({
+          paging: { current: Number(upstream.searchParams.get('page')), total: 2 },
+          response: [],
+        }));
+      }
+      return new Response('{"paging":{"current":1,"total":1},"response":[]}');
+    }
+    if (upstream.hostname === 'api.football-data.org') return new Response('{"matches":[]}');
+    if (upstream.hostname === 'api.sportmonks.com') return new Response('{"data":[],"pagination":{"has_more":false}}');
+    if (upstream.hostname === 'www.thesportsdb.com') return new Response('{"events":[]}');
+    if (upstream.hostname === 'site.api.espn.com') return new Response('{"events":[]}');
+    assert.fail(`Unexpected upstream ${upstream.hostname}`);
+  };
+  try {
+    const response = await worker.fetch(
+      new Request(`https://fixturely.example/v1/matches?from=${date}&to=${date}`),
+      {
+        API_FOOTBALL_API_KEY: 'api-football-secret',
+        FOOTBALL_DATA_API_KEY: 'football-data-secret',
+        SPORTMONKS_API_KEY: 'sportmonks-secret',
+        LIMITER: limiter,
+      },
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(requestedPages, [1, 2]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('match cache serves repeated queries without repeating provider requests', async () => {
+  const date = '2027-09-11';
+  let calls = 0;
+  globalThis.fetch = async (url) => {
+    calls++;
+    const host = new URL(url).hostname;
+    if (host === 'v3.football.api-sports.io') return new Response('{"paging":{"current":1,"total":1},"response":[]}');
+    if (host === 'api.football-data.org') return new Response('{"matches":[]}');
+    if (host === 'api.sportmonks.com') return new Response('{"data":[],"pagination":{"has_more":false}}');
+    if (host === 'www.thesportsdb.com') return new Response('{"events":[]}');
+    if (host === 'site.api.espn.com') return new Response('{"events":[]}');
+    assert.fail(`Unexpected upstream ${host}`);
+  };
+  try {
+    const request = new Request(`https://fixturely.example/v1/matches?from=${date}&to=${date}`);
+    const env = {
+      API_FOOTBALL_API_KEY: 'api-football-secret',
+      FOOTBALL_DATA_API_KEY: 'football-data-secret',
+      SPORTMONKS_API_KEY: 'sportmonks-secret',
+      LIMITER: limiter,
+    };
+    const first = await worker.fetch(request, env);
+    assert.equal((await first.json()).cacheState, 'miss');
+    const callsAfterFirst = calls;
+    const second = await worker.fetch(request, env);
+    assert.equal((await second.json()).cacheState, 'fresh');
+    assert.equal(calls, callsAfterFirst);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('match stream emits a cached snapshot as a server-sent event', async () => {
+  globalThis.fetch = async () => {
+    assert.fail('A fresh cached snapshot must not call providers.');
+  };
+  try {
+    const response = await worker.fetch(
+      new Request('https://fixturely.example/v1/matches/stream?from=2027-09-11&to=2027-09-11'),
+      {
+        API_FOOTBALL_API_KEY: 'api-football-secret',
+        FOOTBALL_DATA_API_KEY: 'football-data-secret',
+        SPORTMONKS_API_KEY: 'sportmonks-secret',
+        LIMITER: limiter,
+      },
+    );
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('Content-Type'), /text\/event-stream/);
+    const reader = response.body.getReader();
+    const first = await reader.read();
+    const event = new TextDecoder().decode(first.value);
+    assert.match(event, /^event: matches\ndata: /);
+    assert.match(event, /"cacheState":"fresh"/);
+    await reader.cancel();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

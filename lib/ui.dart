@@ -710,17 +710,21 @@ class MatchSections extends StatelessWidget {
     required this.games,
     required this.tab,
     required this.league,
+    this.stackedCards = true,
+    this.onStackedCardsChanged,
   });
 
   final List<Game> games;
   final int tab;
   final String? league;
+  final bool stackedCards;
+  final ValueChanged<bool>? onStackedCardsChanged;
 
   @override
   Widget build(BuildContext context) {
-    final matches = games
-        .where((game) => league == null || game.league == league)
-        .toList();
+    final matches =
+        games.where((game) => league == null || game.league == league).toList()
+          ..sort((a, b) => b.time.compareTo(a.time));
     final live = matches.where((game) => game.st == St.live).toList();
     final now = jakartaNow();
     final liveToday = live
@@ -746,13 +750,22 @@ class MatchSections extends StatelessWidget {
           games: liveToday,
           live: true,
           heroEnabled: false,
+          stackedCards: stackedCards,
+          onStackedCardsChanged: onStackedCardsChanged,
         ),
       );
     }
 
     if (tab == 1) {
       if (finished.isNotEmpty) {
-        sections.add(_MatchSection(title: 'Sudah dimainkan', games: finished));
+        sections.add(
+          _MatchSection(
+            title: 'Sudah dimainkan',
+            games: finished,
+            stackedCards: stackedCards,
+            onStackedCardsChanged: onStackedCardsChanged,
+          ),
+        );
       }
     } else {
       final liveForSection = tab == 2 ? live : liveOutsideFeatured;
@@ -762,17 +775,40 @@ class MatchSections extends StatelessWidget {
             title: 'Sedang berlangsung',
             games: liveForSection,
             live: true,
+            stackedCards: stackedCards,
+            onStackedCardsChanged: onStackedCardsChanged,
           ),
         );
       }
       if (upcoming.isNotEmpty) {
-        sections.add(_MatchSection(title: 'Belum dimulai', games: upcoming));
+        sections.add(
+          _MatchSection(
+            title: 'Belum dimulai',
+            games: upcoming,
+            stackedCards: stackedCards,
+            onStackedCardsChanged: onStackedCardsChanged,
+          ),
+        );
       }
       if (finished.isNotEmpty) {
-        sections.add(_MatchSection(title: 'Sudah dimainkan', games: finished));
+        sections.add(
+          _MatchSection(
+            title: 'Sudah dimainkan',
+            games: finished,
+            stackedCards: stackedCards,
+            onStackedCardsChanged: onStackedCardsChanged,
+          ),
+        );
       }
       if (postponed.isNotEmpty) {
-        sections.add(_MatchSection(title: 'Ditunda', games: postponed));
+        sections.add(
+          _MatchSection(
+            title: 'Ditunda',
+            games: postponed,
+            stackedCards: stackedCards,
+            onStackedCardsChanged: onStackedCardsChanged,
+          ),
+        );
       }
     }
 
@@ -801,12 +837,16 @@ class _MatchSection extends StatelessWidget {
     required this.games,
     this.live = false,
     this.heroEnabled = true,
+    required this.stackedCards,
+    this.onStackedCardsChanged,
   });
 
   final String title;
   final List<Game> games;
   final bool live;
   final bool heroEnabled;
+  final bool stackedCards;
+  final ValueChanged<bool>? onStackedCardsChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -827,6 +867,25 @@ class _MatchSection extends StatelessWidget {
             Row(
               children: [
                 Expanded(child: _ScrambleLabel(title)),
+                IconButton(
+                  tooltip: stackedCards
+                      ? 'Tampilkan sebagai daftar'
+                      : 'Tampilkan sebagai kartu bertumpuk',
+                  onPressed: onStackedCardsChanged == null
+                      ? null
+                      : () => onStackedCardsChanged!(!stackedCards),
+                  icon: AnimatedSwitcher(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    child: Icon(
+                      stackedCards
+                          ? Icons.view_agenda_outlined
+                          : Icons.layers_outlined,
+                      key: ValueKey(stackedCards),
+                    ),
+                  ),
+                ),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -853,6 +912,7 @@ class _MatchSection extends StatelessWidget {
               games: games,
               featured: live,
               heroEnabled: heroEnabled,
+              stacked: stackedCards,
             ),
           ],
         ),
@@ -866,11 +926,13 @@ class _InteractiveMatchStack extends StatefulWidget {
     required this.games,
     required this.featured,
     required this.heroEnabled,
+    required this.stacked,
   });
 
   final List<Game> games;
   final bool featured;
   final bool heroEnabled;
+  final bool stacked;
 
   @override
   State<_InteractiveMatchStack> createState() => _InteractiveMatchStackState();
@@ -898,17 +960,60 @@ class _InteractiveMatchStackState extends State<_InteractiveMatchStack>
   @override
   void didUpdateWidget(covariant _InteractiveMatchStack oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldKeys = oldWidget.games.map((game) => game.key).toList();
     final newKeys = widget.games.map((game) => game.key).toList();
-    if (oldKeys.length != newKeys.length ||
+    int findReplacement(Game oldGame) {
+      final exactKey = newKeys.indexOf(oldGame.key);
+      if (exactKey >= 0) return exactKey;
+      return widget.games.indexWhere(
+        (candidate) =>
+            candidate.league == oldGame.league &&
+            sameTeam(candidate.home, oldGame.home) &&
+            sameTeam(candidate.away, oldGame.away),
+      );
+    }
+
+    final oldKeys = oldWidget.games.map((game) => game.key).toList();
+    final changed =
+        oldKeys.length != newKeys.length ||
         !List.generate(
           oldKeys.length,
           (i) => oldKeys[i] == newKeys[i],
-        ).every((same) => same)) {
+        ).every((same) => same);
+    if (changed) {
+      final wasEnded = _index >= oldKeys.length && oldKeys.isNotEmpty;
+      final currentKey = wasEnded || oldKeys.isEmpty
+          ? null
+          : oldKeys[_index.clamp(0, oldKeys.length - 1)];
+      final historyKeys = [
+        for (final index in _history)
+          if (index >= 0 && index < oldKeys.length) oldKeys[index],
+      ];
       _spring.stop();
       _drag = Offset.zero;
-      _index = 0;
+      final oldCurrent = currentKey == null
+          ? null
+          : oldWidget.games[_index.clamp(0, oldWidget.games.length - 1)];
+      final currentIndex = oldCurrent == null
+          ? -1
+          : findReplacement(oldCurrent);
+      _index = wasEnded
+          ? newKeys.length
+          : currentIndex >= 0
+          ? currentIndex
+          : 0;
       _history.clear();
+      for (
+        var historyPosition = 0;
+        historyPosition < historyKeys.length;
+        historyPosition++
+      ) {
+        final oldKey = historyKeys[historyPosition];
+        final oldIndex = oldKeys.indexOf(oldKey);
+        final index = oldIndex < 0
+            ? -1
+            : findReplacement(oldWidget.games[oldIndex]);
+        if (index >= 0) _history.add(index);
+      }
       _exiting = false;
     } else {
       _index = _index.clamp(0, widget.games.length).toInt();
@@ -1108,6 +1213,43 @@ class _InteractiveMatchStackState extends State<_InteractiveMatchStack>
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    final duration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+    return AnimatedSwitcher(
+      duration: duration,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: .985, end: 1).animate(animation),
+          child: child,
+        ),
+      ),
+      child: widget.stacked ? _buildStacked() : _buildList(),
+    );
+  }
+
+  Widget _buildList() => Column(
+    key: const ValueKey('normal-match-list'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final game in widget.games)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: MatchCard(
+            game,
+            key: ValueKey('normal:${game.key}'),
+            featured: widget.featured,
+            heroEnabled: widget.heroEnabled,
+          ),
+        ),
+    ],
+  );
+
+  Widget _buildStacked() {
     final games = widget.games;
     final ended = games.isNotEmpty && _index >= games.length;
     final textScale = MediaQuery.textScalerOf(context).scale(1);

@@ -4,8 +4,12 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-26",
   "workers_dev": true,
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
   "vars": {
-    "ALLOWED_ORIGINS": ""
+    "ALLOWED_ORIGINS": "",
+    "MATCH_CACHE_BASE_URL": "https://fixturely-api.fixneww.workers.dev"
   },
   "ratelimits": [
     {

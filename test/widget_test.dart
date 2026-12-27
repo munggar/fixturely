@@ -6,8 +6,11 @@ import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sembast/sembast_memory.dart';
 import 'package:fixturely/api.dart';
 import 'package:fixturely/main.dart';
+import 'package:fixturely/match_cache.dart';
+import 'package:fixturely/match_date_filter.dart';
 import 'package:fixturely/notif.dart';
 import 'package:fixturely/theme.dart';
 import 'package:fixturely/ui.dart';
@@ -23,6 +26,67 @@ void main() {
   test('format date as yyyy-mm-dd', () {
     expect(ymd(DateTime(2026, 1, 5)), '2026-01-05');
   });
+
+  test(
+    'date filter presets and custom ranges resolve in Jakarta calendar days',
+    () {
+      final now = DateTime(2026, 12, 26, 20);
+      expect(
+        const MatchDateFilter(MatchDatePreset.today).resolve(tab: 0, now: now),
+        (DateTime(2026, 12, 26), DateTime(2026, 12, 26)),
+      );
+      expect(
+        const MatchDateFilter(MatchDatePreset.yesterday)
+            .resolve(tab: 1, now: now),
+        (DateTime(2026, 12, 25), DateTime(2026, 12, 25)),
+      );
+      expect(
+        const MatchDateFilter(MatchDatePreset.last7).resolve(tab: 2, now: now),
+        (DateTime(2026, 12, 20), DateTime(2026, 12, 26)),
+      );
+
+      final custom = MatchDateFilter.all.dateRange(
+        DateTime(2026, 12, 28),
+        DateTime(2026, 12, 21),
+      );
+      expect(custom.resolve(tab: 3, now: now), (
+        DateTime(2026, 12, 21),
+        DateTime(2026, 12, 28),
+      ));
+      expect(MatchDateFilter.decode(custom.encode()).encode(), custom.encode());
+    },
+  );
+
+  test(
+    'local match cache reads, overwrites, and clears query snapshots',
+    () async {
+      final cache = await MatchCache.open(
+        factory: databaseFactoryMemory,
+        databasePath:
+            'fixturely-cache-test-${DateTime.now().microsecondsSinceEpoch}',
+      );
+      addTearDown(cache.close);
+
+      await cache.write('2026-12-26|2026-12-26', {
+        'fetchedAt': '2026-12-26T08:00:00.000',
+        'result': {'games': <Object?>[]},
+      });
+      expect((await cache.read('2026-12-26|2026-12-26'))?['result'], {
+        'games': <Object?>[],
+      });
+      await cache.write('2026-12-26|2026-12-26', {
+        'fetchedAt': '2026-12-26T08:05:00.000',
+        'result': {
+          'games': ['new snapshot'],
+        },
+      });
+      expect((await cache.read('2026-12-26|2026-12-26'))?['result'], {
+        'games': ['new snapshot'],
+      });
+      await cache.clear();
+      expect(await cache.read('2026-12-26|2026-12-26'), isNull);
+    },
+  );
 
   test(
     'TheSportsDB UTC timestamps with or without offset normalize safely',
@@ -80,6 +144,40 @@ void main() {
       expect(merged.single.source, 'API-Football');
     },
   );
+
+  test('provider merge orders the newest valid kickoffs first', () {
+    final older = Game(
+      'PL',
+      DateTime(2026, 12, 20, 12),
+      'Older Home',
+      'Older Away',
+      St.done,
+      source: 'Football-Data.org',
+    );
+    final newer = Game(
+      'PD',
+      DateTime(2026, 12, 27, 18),
+      'Newer Home',
+      'Newer Away',
+      St.done,
+      source: 'API-Football',
+    );
+
+    final merged = mergeProviderGames(
+      [
+        <Game>[older, newer],
+      ],
+      from: DateTime(2026, 12, 1),
+      to: DateTime(2026, 12, 31),
+    );
+
+    expect(merged.map((game) => game.home), ['Newer Home', 'Older Home']);
+    expect(parseProviderTime('not-a-timestamp'), isNull);
+    expect(
+      parseProviderTime('2026-12-27T18:00:00Z'),
+      DateTime(2026, 12, 28, 1),
+    );
+  });
 
   test(
     'detail fallback fills missing sections and preserves primary statistics',
@@ -434,6 +532,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Home restores card layout and date filter preferences', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now = jakartaNow();
+    final day = DateTime(now.year, now.month, now.day);
+    final filter = MatchDateFilter.all.singleDay(day);
+    SharedPreferences.setMockInitialValues({
+      'fixturely_stacked_cards': false,
+      'fixturely_date_filter': filter.encode(),
+    });
+    final game = Game(
+      'PL',
+      day.add(const Duration(hours: 18)),
+      'Persisted Home',
+      'Persisted Away',
+      St.upcoming,
+      source: 'test',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: Home(initialResult: Result([game], const []))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('normal:${game.key}')), findsOneWidget);
+    expect(find.byKey(const ValueKey('interactive-match-card')), findsNothing);
+    expect(find.text(ymd(day)), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('favorites tab shows its empty state', (tester) async {
     tester.view.physicalSize = const Size(320, 780);
     tester.view.devicePixelRatio = 1;
@@ -450,6 +581,76 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Belum ada tim favorit'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('match sections switch together between stack and list', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final stacked = ValueNotifier(true);
+    addTearDown(stacked.dispose);
+    final games = [
+      Game(
+        'PL',
+        DateTime(2026, 12, 27, 20),
+        'Newer Home',
+        'Newer Away',
+        St.upcoming,
+        source: 'test',
+      ),
+      Game(
+        'PL',
+        DateTime(2026, 12, 26, 20),
+        'Older Home',
+        'Older Away',
+        St.upcoming,
+        source: 'test',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: stacked,
+                builder: (context, useStack, _) => MatchSections(
+                  games: games,
+                  tab: 0,
+                  league: null,
+                  stackedCards: useStack,
+                  onStackedCardsChanged: (value) => stacked.value = value,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('interactive-match-card')),
+      findsOneWidget,
+    );
+    expect(find.text('Newer Home'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Tampilkan sebagai daftar'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('normal-match-list')), findsOneWidget);
+    expect(find.byType(MatchCard), findsNWidgets(2));
+    expect(find.text('Older Home'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Tampilkan sebagai kartu bertumpuk'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('interactive-match-card')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -1134,8 +1335,8 @@ void main() {
 
     await tester.pumpWidget(screen([upcomingGame('New FC'), ...games]));
     await tester.pumpAndSettle();
-    expect(find.text('1 / 4'), findsOneWidget);
-    expect(find.text('New FC'), findsOneWidget);
+    expect(find.text('3 / 4'), findsOneWidget);
+    expect(find.text('Liverpool FC'), findsOneWidget);
   });
 
   testWidgets('match stack accepts swipes in all four directions', (
