@@ -61,7 +61,30 @@ guaranteed background delivery still requires a configured push service. Without
 a Worker URL, the app displays a configuration error instead of silently showing
 an empty schedule.
 
+### Clone and build
+
+```sh
+git clone https://github.com/munggar/fixturely.git
+cd fixturely
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
+
+The checked-in `assets/app_config.json` contains the public Worker URL. For a
+local Worker, follow the setup above and point `apiBaseUrl` to
+`http://localhost:8787`. Provider credentials stay in Cloudflare secrets or the
+ignored `backend/.dev.vars` file; do not add them to app assets.
+
+Build release artifacts after configuring the platform toolchain with
+`flutter build web --release`, `flutter build apk --release`, or
+`flutter build ios --release` on macOS. Android signing and Apple signing
+credentials are intentionally not stored in this repository.
+
 ## Tests
 
 - Flutter: `flutter analyze` and `flutter test`
 - Worker: from `backend/`, `npm test`
+- CI runs Flutter analysis, unit/widget tests, a web build, and Worker tests on
+  pushes and pull requests to `main`.

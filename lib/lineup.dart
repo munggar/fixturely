@@ -268,16 +268,29 @@ LineupLayout buildLineupLayout(List<LineupPlayer> players, String formation) {
     );
   }
 
-  if (players.every((player) => player.hasCoordinates)) {
-    final hasGoalkeeper = players.any(
-      (player) => player.role == LineupRole.goalkeeper,
-    );
+  final coordinateMode = players.every((player) => player.hasDirectCoordinates)
+      ? 'direct'
+      : players.every((player) => player.hasGridCoordinates)
+      ? 'grid'
+      : null;
+  final coordinateGoalkeepers = players
+      .where((player) => player.role == LineupRole.goalkeeper)
+      .toList();
+  final coordinatesAreOriented =
+      coordinateMode != null &&
+      coordinateGoalkeepers.length == 1 &&
+      _goalkeeperIsOnPitchEnd(
+        players,
+        coordinateGoalkeepers.single,
+        coordinateMode,
+      );
+  if (coordinatesAreOriented) {
     return LineupLayout(
       rows: [players],
       canVisualize: true,
-      hasGoalkeeper: hasGoalkeeper,
+      hasGoalkeeper: true,
       usesCoordinates: true,
-      message: hasGoalkeeper ? null : 'Koordinat starter tersedia, tetapi penjaga gawang tidak dikenali oleh sumber data.',
+      message: null,
     );
   }
 
@@ -310,6 +323,14 @@ LineupLayout buildLineupLayout(List<LineupPlayer> players, String formation) {
   final counts = parseFormation(formation);
   List<List<LineupPlayer>>? rows;
   String? message;
+  if (players.any((player) => player.hasCoordinates) &&
+      !coordinatesAreOriented) {
+    message = coordinateGoalkeepers.isEmpty
+        ? 'Koordinat tersedia, tetapi provider tidak mengidentifikasi tepat satu penjaga gawang. Posisi koordinat diabaikan.'
+        : coordinateGoalkeepers.length > 1
+        ? 'Koordinat tersedia, tetapi provider mengidentifikasi lebih dari satu penjaga gawang. Posisi koordinat diabaikan.'
+        : 'Arah koordinat tidak dapat dipastikan dari posisi penjaga gawang. Posisi koordinat diabaikan.';
+  }
   if (counts != null &&
       counts.fold<int>(0, (sum, count) => sum + count) == outfield.length) {
     rows = _formationRows(outfield, keepers.singleOrNull, counts);
@@ -317,7 +338,7 @@ LineupLayout buildLineupLayout(List<LineupPlayer> players, String formation) {
       message =
           'Posisi lini tidak cukup rinci untuk memetakan formasi $formation secara akurat.';
     }
-  } else if (counts != null) {
+  } else if (counts != null && message == null) {
     message =
         'Jumlah pemain tidak cocok dengan formasi $formation; posisi yang tersedia ditampilkan.';
   }
@@ -355,17 +376,32 @@ List<List<LineupPlayer>>? _formationRows(
   final defenders = players
       .where((p) => p.role == LineupRole.defender)
       .toList();
-  final midfielders = players
+  var midfielders = players
       .where((p) => p.role == LineupRole.midfielder)
       .toList();
   final forwards = players.where((p) => p.role == LineupRole.forward).toList();
   if (defenders.length != defenseToAttack.first ||
-      forwards.length != defenseToAttack.last ||
-      midfielders.length !=
-          defenseToAttack
-              .skip(1)
-              .take(defenseToAttack.length - 2)
-              .fold<int>(0, (sum, n) => sum + n)) {
+      forwards.length < defenseToAttack.last) {
+    return null;
+  }
+
+  final frontCount = defenseToAttack.last;
+  final orderedForwards = [...forwards]
+    ..sort(
+      (a, b) =>
+          _frontPriority(b.position).compareTo(_frontPriority(a.position)),
+    );
+  final frontLine = orderedForwards.take(frontCount).toList();
+  final wideForwards = orderedForwards.skip(frontCount).toList();
+  if (wideForwards.any((player) => !_isWideForward(player.position))) {
+    return null;
+  }
+  midfielders = [...midfielders, ...wideForwards];
+  if (midfielders.length !=
+      defenseToAttack
+          .skip(1)
+          .take(defenseToAttack.length - 2)
+          .fold<int>(0, (sum, n) => sum + n)) {
     return null;
   }
 
@@ -373,7 +409,7 @@ List<List<LineupPlayer>>? _formationRows(
     defenseToAttack.length,
     (_) => <LineupPlayer>[],
   );
-  rows.first.addAll(_sortLateral(forwards));
+  rows.first.addAll(_sortLateral(frontLine));
   rows.last.addAll(_sortLateral(defenders));
   final midfieldCounts = defenseToAttack
       .skip(1)
@@ -401,8 +437,39 @@ List<List<LineupPlayer>>? _midfieldRows(
         ? [_sortLateral(midfielders)]
         : null;
   }
+  if (attackToDefenseCounts.length == 2) {
+    final attacking = _sortLateral(
+      midfielders
+          .where(
+            (player) =>
+                player.midfieldBand == MidfieldBand.attacking ||
+                _isWideForward(player.position),
+          )
+          .toList(),
+    );
+    final defensive = _sortLateral(
+      midfielders
+          .where(
+            (player) =>
+                player.midfieldBand != MidfieldBand.attacking &&
+                !_isWideForward(player.position),
+          )
+          .toList(),
+    );
+    if (attacking.length != attackToDefenseCounts.first ||
+        defensive.length != attackToDefenseCounts.last) {
+      return null;
+    }
+    return [attacking, defensive];
+  }
   final attacking = _sortLateral(
-    midfielders.where((p) => p.midfieldBand == MidfieldBand.attacking).toList(),
+    midfielders
+        .where(
+          (p) =>
+              p.midfieldBand == MidfieldBand.attacking ||
+              _isWideForward(p.position),
+        )
+        .toList(),
   );
   final defensive = _sortLateral(
     midfielders.where((p) => p.midfieldBand == MidfieldBand.defensive).toList(),
@@ -428,6 +495,29 @@ List<List<LineupPlayer>>? _midfieldRows(
   }
   rows.add(defensive);
   return rows;
+}
+
+bool _isWideForward(String position) => const {
+  'lw',
+  'rw',
+  'left winger',
+  'right winger',
+  'winger',
+}.contains(position.trim().toLowerCase());
+
+int _frontPriority(String position) {
+  final normalized = position.trim().toLowerCase();
+  if (const {
+    'st',
+    'cf',
+    'striker',
+    'centre forward',
+    'center forward',
+  }.contains(normalized)) {
+    return 3;
+  }
+  if (const {'f', 'fw', 'forward'}.contains(normalized)) return 2;
+  return 1;
 }
 
 List<List<LineupPlayer>> _positionRows(
@@ -471,25 +561,76 @@ int _lateralRank(String position) {
   LineupPlayer player,
   List<LineupPlayer> players,
 ) {
-  if (player.hasDirectCoordinates) {
+  final usesDirect = players.every((value) => value.hasDirectCoordinates);
+  if (usesDirect && player.hasDirectCoordinates) {
+    final goalkeepers = players
+        .where((value) => value.role == LineupRole.goalkeeper)
+        .toList();
+    if (goalkeepers.length != 1) return null;
+    final goalkeeper = goalkeepers.single;
+    final scale = _directCoordinateScale(players);
+    final keeperY = goalkeeper.y! / scale;
+    final shouldFlipY = keeperY < .5;
+    final y = player.y! / scale;
     return (
-      _unit(player.x!).clamp(0.03, .97).toDouble(),
-      _unit(player.y!).clamp(.03, .97).toDouble(),
+      (player.x! / scale).clamp(0.03, .97).toDouble(),
+      (shouldFlipY ? 1 - y : y).clamp(.03, .97).toDouble(),
     );
   }
-  if (!player.hasGridCoordinates) return null;
+  if (!players.every((value) => value.hasGridCoordinates) ||
+      !player.hasGridCoordinates) {
+    return null;
+  }
+  final minRow = players
+      .map((value) => value.gridRow!)
+      .reduce((a, b) => a < b ? a : b);
   final maxRow = players
-      .map((value) => value.gridRow ?? 1)
+      .map((value) => value.gridRow!)
       .reduce((a, b) => a > b ? a : b);
+  final minColumn = players
+      .map((value) => value.gridColumn!)
+      .reduce((a, b) => a < b ? a : b);
   final maxColumn = players
-      .map((value) => value.gridColumn ?? 1)
+      .map((value) => value.gridColumn!)
       .reduce((a, b) => a > b ? a : b);
-  final x = (player.gridColumn! - .5) / maxColumn;
-  final yFromOwnGoal = (player.gridRow! - .5) / maxRow;
+  final x = maxColumn == minColumn
+      ? .5
+      : (player.gridColumn! - minColumn) / (maxColumn - minColumn);
+  final rowFraction = maxRow == minRow
+      ? .5
+      : (player.gridRow! - minRow) / (maxRow - minRow);
+  final goalkeeper = players.singleWhere(
+    (value) => value.role == LineupRole.goalkeeper,
+  );
+  final ownGoalAtMinRow = goalkeeper.gridRow == minRow;
+  final yFromOwnGoal = ownGoalAtMinRow ? rowFraction : 1 - rowFraction;
   return (
     x.clamp(.03, .97).toDouble(),
     (1 - yFromOwnGoal).clamp(.03, .97).toDouble(),
   );
+}
+
+bool _goalkeeperIsOnPitchEnd(
+  List<LineupPlayer> players,
+  LineupPlayer goalkeeper,
+  String mode,
+) {
+  if (mode == 'direct') {
+    final y = goalkeeper.y! / _directCoordinateScale(players);
+    return y <= .35 || y >= .65;
+  }
+  final rows = players.map((player) => player.gridRow!).toList();
+  final minRow = rows.reduce((a, b) => a < b ? a : b);
+  final maxRow = rows.reduce((a, b) => a > b ? a : b);
+  return goalkeeper.gridRow == minRow || goalkeeper.gridRow == maxRow;
+}
+
+double _directCoordinateScale(List<LineupPlayer> players) {
+  final maxCoordinate = players
+      .expand((player) => [player.x!.abs(), player.y!.abs()])
+      .reduce((a, b) => a > b ? a : b);
+  if (maxCoordinate <= 1) return 1;
+  return maxCoordinate <= 100 ? 100 : maxCoordinate;
 }
 
 (int, int)? _gridCoordinates(dynamic value) {
@@ -510,10 +651,8 @@ int _lateralRank(String position) {
   final x = _number(map?['x'] ?? map?['left'] ?? data['x']);
   final y = _number(map?['y'] ?? map?['top'] ?? data['y']);
   if (x == null || y == null) return null;
-  return (_unit(x), _unit(y));
+  return (x, y);
 }
-
-double _unit(double value) => value > 1 ? value / 100 : value;
 
 double? _number(dynamic value) =>
     value is num ? value.toDouble() : double.tryParse('$value');

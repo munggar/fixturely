@@ -1345,6 +1345,28 @@ class _MatchLineupViewState extends State<MatchLineupView>
     with AutomaticKeepAliveClientMixin {
   int selectedSide = 0;
 
+  Map<String, dynamic>? _lineupForSide(List<Map> candidates) {
+    final targetName = selectedSide == 0 ? widget.game.home : widget.game.away;
+    final otherName = selectedSide == 0 ? widget.game.away : widget.game.home;
+    final matches = <Map<String, dynamic>>[];
+    final exact = <Map<String, dynamic>>[];
+    for (final raw in candidates) {
+      final candidate = Map<String, dynamic>.from(raw);
+      final team = candidate['team'];
+      final name = team is Map ? '${team['name'] ?? ''}'.trim() : '';
+      if (name.isEmpty || sameTeam(name, otherName)) continue;
+      if (sameTeam(name, targetName)) {
+        matches.add(candidate);
+        if (name.toLowerCase() == targetName.trim().toLowerCase()) {
+          exact.add(candidate);
+        }
+      }
+    }
+    if (exact.length == 1) return exact.single;
+    if (exact.length > 1 || matches.length != 1) return null;
+    return matches.single;
+  }
+
   @override
   bool get wantKeepAlive => true;
 
@@ -1352,18 +1374,8 @@ class _MatchLineupViewState extends State<MatchLineupView>
   Widget build(BuildContext context) {
     super.build(context);
     final validLineups = widget.lineups.whereType<Map>().toList();
+    final activeLineup = _lineupForSide(validLineups);
     final targetName = selectedSide == 0 ? widget.game.home : widget.game.away;
-    Map<String, dynamic>? activeLineup;
-    for (final candidate in validLineups) {
-      final candidateTeam = candidate['team'];
-      final candidateName = candidateTeam is Map
-          ? '${candidateTeam['name'] ?? ''}'
-          : '';
-      if (sameTeam(candidateName, targetName)) {
-        activeLineup = Map<String, dynamic>.from(candidate);
-        break;
-      }
-    }
     final lineup = activeLineup;
     final team = Map<String, dynamic>.from(lineup?['team'] as Map? ?? const {});
     final name = '${team['name'] ?? targetName}';
