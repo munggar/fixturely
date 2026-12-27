@@ -88,3 +88,7 @@ credentials are intentionally not stored in this repository.
 - Worker: from `backend/`, `npm test`
 - CI runs Flutter analysis, unit/widget tests, a web build, and Worker tests on
   pushes and pull requests to `main`.
+- Live ESPN lineup probe: `dart run tool/verify_live_lineup.dart ESPN_EVENT_ID`.
+  This makes a real public ESPN request and checks both teams' XI counts,
+  goalkeeper recognition, formation, and renderability. It is intentionally
+  separate from CI because provider data and availability change over time.

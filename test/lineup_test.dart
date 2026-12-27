@@ -179,6 +179,26 @@ void main() {
         expect(keeper.$2, greaterThan(.7));
         expect(striker.$2, lessThan(.3));
       }
+      final differentPitchAxes = [
+        LineupPlayer.fromProvider({
+          'name': 'Keeper',
+          'position': 'G',
+          'coordinates': {'x': 120, 'y': 80},
+        }),
+        LineupPlayer.fromProvider({
+          'name': 'Striker',
+          'position': 'ST',
+          'coordinates': {'x': 10, 'y': 20},
+        }),
+      ];
+      expect(
+        normalizedPitchPoint(differentPitchAxes.first, differentPitchAxes)!.$2,
+        greaterThan(.7),
+      );
+      expect(
+        normalizedPitchPoint(differentPitchAxes.last, differentPitchAxes)!.$2,
+        lessThan(.3),
+      );
     });
 
     test(
@@ -231,6 +251,59 @@ void main() {
         'CAM',
         'RW',
       ]);
+    });
+
+    test('maps real ESPN position labels for 4-2-3-1 and 3-4-2-1', () {
+      List<LineupPlayer> fromEspnLabels(List<String> labels) => [
+        for (var i = 0; i < labels.length; i++)
+          LineupPlayer.fromProvider({
+            'player': {
+              'id': 'espn-$i',
+              'name': 'ESPN player $i',
+              'position': {'displayName': labels[i]},
+            },
+          }),
+      ];
+
+      final villa = buildLineupLayout(
+        fromEspnLabels([
+          'Goalkeeper',
+          'Center Left Defender',
+          'Center Right Defender',
+          'Left Back',
+          'Right Back',
+          'Attacking Midfielder',
+          'Left Midfielder',
+          'Right Midfielder',
+          'Forward',
+          'Attacking Midfielder Left',
+          'Attacking Midfielder Right',
+        ]),
+        '4-2-3-1',
+      );
+      final leeds = buildLineupLayout(
+        fromEspnLabels([
+          'Goalkeeper',
+          'Center Defender',
+          'Center Left Defender',
+          'Center Right Defender',
+          'Center Left Midfielder',
+          'Center Right Midfielder',
+          'Left Midfielder',
+          'Right Midfielder',
+          'Forward',
+          'Center Left Forward',
+          'Center Right Forward',
+        ]),
+        '3-4-2-1',
+      );
+
+      expect(villa.canVisualize, isTrue);
+      expect(villa.rows.map((row) => row.length), [1, 3, 2, 4, 1]);
+      expect(leeds.canVisualize, isTrue);
+      expect(leeds.rows.map((row) => row.length), [1, 2, 4, 3, 1]);
+      expect(villa.rows.last.single.role, LineupRole.goalkeeper);
+      expect(leeds.rows.last.single.role, LineupRole.goalkeeper);
     });
   });
 }

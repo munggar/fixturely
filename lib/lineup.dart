@@ -206,6 +206,7 @@ class LineupLayout {
   if (matches({'f', 'fw', 'st', 'cf', 'lw', 'rw'}, 'forward') ||
       labels.any(
         (value) =>
+            value.contains('forward') ||
             value.contains('striker') ||
             value.contains('winger') ||
             value.contains('centre forward') ||
@@ -497,13 +498,17 @@ List<List<LineupPlayer>>? _midfieldRows(
   return rows;
 }
 
-bool _isWideForward(String position) => const {
-  'lw',
-  'rw',
-  'left winger',
-  'right winger',
-  'winger',
-}.contains(position.trim().toLowerCase());
+bool _isWideForward(String position) =>
+    const {
+      'lw',
+      'rw',
+      'left winger',
+      'right winger',
+      'winger',
+    }.contains(position.trim().toLowerCase()) ||
+    RegExp(
+      r'^(?:cf[- ]?(?:l|r)|(?:center|centre)\s*[- ]?(?:left|right|l|r)\s+forward)$',
+    ).hasMatch(position.trim().toLowerCase());
 
 int _frontPriority(String position) {
   final normalized = position.trim().toLowerCase();
@@ -568,12 +573,13 @@ int _lateralRank(String position) {
         .toList();
     if (goalkeepers.length != 1) return null;
     final goalkeeper = goalkeepers.single;
-    final scale = _directCoordinateScale(players);
-    final keeperY = goalkeeper.y! / scale;
+    final xScale = _directCoordinateScale(players, useX: true);
+    final yScale = _directCoordinateScale(players, useX: false);
+    final keeperY = goalkeeper.y! / yScale;
     final shouldFlipY = keeperY < .5;
-    final y = player.y! / scale;
+    final y = player.y! / yScale;
     return (
-      (player.x! / scale).clamp(0.03, .97).toDouble(),
+      (player.x! / xScale).clamp(0.03, .97).toDouble(),
       (shouldFlipY ? 1 - y : y).clamp(.03, .97).toDouble(),
     );
   }
@@ -616,7 +622,7 @@ bool _goalkeeperIsOnPitchEnd(
   String mode,
 ) {
   if (mode == 'direct') {
-    final y = goalkeeper.y! / _directCoordinateScale(players);
+    final y = goalkeeper.y! / _directCoordinateScale(players, useX: false);
     return y <= .35 || y >= .65;
   }
   final rows = players.map((player) => player.gridRow!).toList();
@@ -625,9 +631,12 @@ bool _goalkeeperIsOnPitchEnd(
   return goalkeeper.gridRow == minRow || goalkeeper.gridRow == maxRow;
 }
 
-double _directCoordinateScale(List<LineupPlayer> players) {
+double _directCoordinateScale(
+  List<LineupPlayer> players, {
+  required bool useX,
+}) {
   final maxCoordinate = players
-      .expand((player) => [player.x!.abs(), player.y!.abs()])
+      .map((player) => (useX ? player.x! : player.y!).abs())
       .reduce((a, b) => a > b ? a : b);
   if (maxCoordinate <= 1) return 1;
   return maxCoordinate <= 100 ? 100 : maxCoordinate;
