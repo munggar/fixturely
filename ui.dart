@@ -5,6 +5,7 @@ import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'lineup.dart';
 import 'notif.dart';
 import 'theme.dart';
 
@@ -1325,10 +1326,16 @@ class _InteractiveMatchStackState extends State<_InteractiveMatchStack>
 }
 
 class MatchLineupView extends StatefulWidget {
-  const MatchLineupView({super.key, required this.game, required this.lineups});
+  const MatchLineupView({
+    super.key,
+    required this.game,
+    required this.lineups,
+    this.source,
+  });
 
   final Game game;
   final List lineups;
+  final String? source;
 
   @override
   State<MatchLineupView> createState() => _MatchLineupViewState();
@@ -1361,8 +1368,8 @@ class _MatchLineupViewState extends State<MatchLineupView>
     final team = Map<String, dynamic>.from(lineup?['team'] as Map? ?? const {});
     final name = '${team['name'] ?? targetName}';
     final formation = '${lineup?['formation'] ?? ''}'.trim();
-    final starters = _lineupPlayers(lineup?['startXI']);
-    final substitutes = _lineupPlayers(lineup?['substitutes']);
+    final starters = normalizeLineupPlayers(lineup?['startXI']);
+    final substitutes = normalizeLineupPlayers(lineup?['substitutes']);
     final isHome = selectedSide == 0;
     final logo =
         '${team['logo'] ?? (isHome ? widget.game.homeLogo : widget.game.awayLogo) ?? ''}';
@@ -1496,6 +1503,22 @@ class _MatchLineupViewState extends State<MatchLineupView>
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
+                                if ((widget.source ?? lineup['source'])
+                                        is String &&
+                                    '${widget.source ?? lineup['source']}'
+                                        .trim()
+                                        .isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Data: ${widget.source ?? lineup['source']}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1571,14 +1594,6 @@ class _MatchLineupViewState extends State<MatchLineupView>
   }
 }
 
-List<Map<String, dynamic>> _lineupPlayers(dynamic value) => [
-  for (final entry in value is List ? value : const [])
-    if (entry is Map)
-      Map<String, dynamic>.from(
-        entry['player'] is Map ? entry['player'] as Map : entry,
-      ),
-];
-
 class _LineupTeamChoice extends StatelessWidget {
   const _LineupTeamChoice({
     required this.label,
@@ -1641,112 +1656,113 @@ class _FootballPitch extends StatelessWidget {
     required this.formation,
     required this.accent,
   });
-  final List<Map<String, dynamic>> players;
+  final List<LineupPlayer> players;
   final String formation;
   final Color accent;
 
-  List<List<Map<String, dynamic>>> _rows() {
-    if (players.isEmpty) return const [];
-    final pieces = formation.split('-').map(int.tryParse).toList();
-    final valid =
-        pieces.isNotEmpty &&
-        pieces.every((n) => n != null && n > 0) &&
-        pieces.fold<int>(0, (sum, n) => sum + (n ?? 0)) == players.length - 1;
-    final counts = valid ? pieces.cast<int>() : _inferRows(players);
-    final keeperIndex = players.indexWhere(
-      (p) =>
-          _playerPosition(p).toLowerCase().contains('gk') ||
-          _playerPosition(p).toLowerCase().contains('goalkeeper') ||
-          _playerPosition(p).toLowerCase().contains('keeper'),
-    );
-    final keeper = keeperIndex >= 0 ? players[keeperIndex] : players.first;
-    final fieldPlayers = [...players];
-    fieldPlayers.remove(keeper);
-    var offset = 0;
-    final result = <List<Map<String, dynamic>>>[];
-    for (final count in counts) {
-      if (offset >= fieldPlayers.length) {
-        break;
-      }
-      final end = (offset + count).clamp(0, fieldPlayers.length);
-      result.add(fieldPlayers.sublist(offset, end));
-      offset = end;
-    }
-    if (offset < fieldPlayers.length) {
-      if (result.isEmpty) {
-        result.add(fieldPlayers.sublist(offset));
-      } else {
-        result.last.addAll(fieldPlayers.sublist(offset));
-      }
-    }
-    result.add([
-      keeper,
-    ]); // keeper is shown at the defensive end, nearest the bottom edge.
-    return result;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final rows = _rows();
+    final layout = buildLineupLayout(players, formation);
     if (players.isEmpty) {
       return const _LineupEmptyCard(
         message: 'Starter belum tersedia dari sumber data.',
       );
     }
-    return AspectRatio(
-      aspectRatio: .69,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF236B4C), Color(0xFF1B6045), Color(0xFF19563F)],
+    if (!layout.canVisualize) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (layout.message != null)
+            _LineupEmptyCard(message: layout.message!),
+          const SizedBox(height: 8),
+          for (var i = 0; i < players.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 7),
+              child: _SubstituteTile(player: players[i]),
             ),
-          ),
-          child: Stack(
-            children: [
-              Positioned.fill(child: CustomPaint(painter: _PitchPainter())),
-              Positioned.fill(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 12,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      for (var i = 0; i < rows.length; i++)
-                        _PitchPlayerRow(
-                          players: rows[i],
-                          accent: accent,
-                          index: i,
-                        ),
-                    ],
-                  ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (layout.message != null) ...[
+          _LineupInfoBanner(message: layout.message!),
+          const SizedBox(height: 8),
+        ],
+        AspectRatio(
+          aspectRatio: .69,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFF236B4C),
+                    Color(0xFF1B6045),
+                    Color(0xFF19563F),
+                  ],
                 ),
               ),
-            ],
+              child: Stack(
+                children: [
+                  Positioned.fill(child: CustomPaint(painter: _PitchPainter())),
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 12,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          if (!layout.usesCoordinates)
+                            for (var i = 0; i < layout.rows.length; i++)
+                              _PitchPlayerRow(
+                                players: layout.rows[i],
+                                accent: accent,
+                                index: i,
+                              ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (layout.usesCoordinates)
+                    Positioned.fill(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(25, 25, 25, 25),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) => Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              for (final player in players)
+                                if (normalizedPitchPoint(player, players)
+                                    case final point?)
+                                  Positioned(
+                                    left: point.$1 * constraints.maxWidth - 25,
+                                    top: point.$2 * constraints.maxHeight - 27,
+                                    width: 50,
+                                    child: _PitchPlayer(
+                                      player: player,
+                                      accent: accent,
+                                    ),
+                                  ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
-
-List<int> _inferRows(List<Map<String, dynamic>> players) {
-  final outfieldCount = (players.length - 1).clamp(0, 10);
-  if (outfieldCount == 0) return const [];
-  final defenders = (outfieldCount * .4).round().clamp(1, 5);
-  final attackers = (outfieldCount * .3).round().clamp(1, 4);
-  final midfield = outfieldCount - defenders - attackers;
-  if (midfield <= 0) return [defenders, outfieldCount - defenders];
-  return [defenders, midfield, attackers];
-}
-
-String _playerPosition(Map<String, dynamic> player) =>
-    '${player['position'] ?? player['pos'] ?? ''}';
 
 class _PitchPlayerRow extends StatelessWidget {
   const _PitchPlayerRow({
@@ -1754,7 +1770,7 @@ class _PitchPlayerRow extends StatelessWidget {
     required this.accent,
     required this.index,
   });
-  final List<Map<String, dynamic>> players;
+  final List<LineupPlayer> players;
   final Color accent;
   final int index;
 
@@ -1767,7 +1783,7 @@ class _PitchPlayerRow extends StatelessWidget {
           child: _PitchPlayer(
             player: player,
             accent: accent,
-            key: ValueKey('${player['id'] ?? player['name']}:$index'),
+            key: ValueKey('${player.id ?? player.name}:$index'),
           ),
         ),
     ],
@@ -1776,45 +1792,36 @@ class _PitchPlayerRow extends StatelessWidget {
 
 class _PitchPlayer extends StatelessWidget {
   const _PitchPlayer({super.key, required this.player, required this.accent});
-  final Map<String, dynamic> player;
+  final LineupPlayer player;
   final Color accent;
 
   @override
   Widget build(BuildContext context) {
-    final number = '${player['number'] ?? player['jersey'] ?? ''}'.trim();
-    final name = '${player['name'] ?? player['displayName'] ?? 'Pemain'}'
-        .trim();
-    final photo = '${player['photo'] ?? player['headshot'] ?? ''}'.trim();
+    final number = player.number;
+    final name = player.name.isEmpty ? 'Nama tidak tersedia' : player.name;
+    final photo = player.photoUrl ?? '';
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: const Color(0xFF10251D).withValues(alpha: .9),
-            border: Border.all(color: accent, width: 1.6),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: .22),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          alignment: Alignment.center,
-          child: photo.startsWith('https://')
-              ? ClipOval(
+        SizedBox(
+          width: 38,
+          height: 38,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CustomPaint(painter: _JerseyPainter(accent)),
+              if (photo.startsWith('https://'))
+                ClipPath(
+                  clipper: _JerseyClipper(),
                   child: Image.network(
                     photo,
-                    width: 36,
-                    height: 36,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => _playerNumber(number, accent),
+                    errorBuilder: (_, _, _) => const SizedBox.expand(),
                   ),
-                )
-              : _playerNumber(number, accent),
+                ),
+              Center(child: _playerNumber(number, accent)),
+            ],
+          ),
         ),
         const SizedBox(height: 3),
         Text(
@@ -1829,9 +1836,9 @@ class _PitchPlayer extends StatelessWidget {
             shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
           ),
         ),
-        if (_playerPosition(player).isNotEmpty)
+        if (player.position.isNotEmpty)
           Text(
-            _playerPosition(player),
+            player.position,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -1844,6 +1851,84 @@ class _PitchPlayer extends StatelessWidget {
   }
 }
 
+class _JerseyClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) => _jerseyPath(size);
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
+}
+
+class _JerseyPainter extends CustomPainter {
+  const _JerseyPainter(this.accent);
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = _jerseyPath(size);
+    canvas.drawShadow(path, Colors.black.withValues(alpha: .38), 3, true);
+    canvas.drawPath(path, Paint()..color = const Color(0xF0142821));
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = accent.withValues(alpha: .9)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _JerseyPainter oldDelegate) =>
+      oldDelegate.accent != accent;
+}
+
+Path _jerseyPath(Size size) {
+  final w = size.width;
+  final h = size.height;
+  return Path()
+    ..moveTo(w * .27, h * .08)
+    ..lineTo(w * .14, h * .18)
+    ..lineTo(w * .02, h * .39)
+    ..lineTo(w * .15, h * .48)
+    ..lineTo(w * .24, h * .36)
+    ..lineTo(w * .24, h * .93)
+    ..quadraticBezierTo(w * .5, h * 1.02, w * .76, h * .93)
+    ..lineTo(w * .76, h * .36)
+    ..lineTo(w * .85, h * .48)
+    ..lineTo(w * .98, h * .39)
+    ..lineTo(w * .86, h * .18)
+    ..lineTo(w * .73, h * .08)
+    ..quadraticBezierTo(w * .5, h * .25, w * .27, h * .08)
+    ..close();
+}
+
+class _LineupInfoBanner extends StatelessWidget {
+  const _LineupInfoBanner({required this.message});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+    decoration: BoxDecoration(
+      color: const Color(0xFF203C3A),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: mint.withValues(alpha: .18)),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.info_outline_rounded, size: 16, color: mint),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            message,
+            style: const TextStyle(color: Colors.white70, fontSize: 11),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 Widget _playerNumber(String number, Color accent) => Center(
   child: Text(
     number.isEmpty ? '•' : number,
@@ -1853,14 +1938,14 @@ Widget _playerNumber(String number, Color accent) => Center(
 
 class _SubstituteTile extends StatelessWidget {
   const _SubstituteTile({required this.player});
-  final Map<String, dynamic> player;
+  final LineupPlayer player;
 
   @override
   Widget build(BuildContext context) {
-    final name = '${player['name'] ?? player['displayName'] ?? 'Pemain'}';
-    final number = '${player['number'] ?? player['jersey'] ?? '—'}';
-    final position = _playerPosition(player);
-    final photo = '${player['photo'] ?? player['headshot'] ?? ''}';
+    final name = player.name.isEmpty ? 'Nama tidak tersedia' : player.name;
+    final number = player.number;
+    final position = player.position;
+    final photo = player.photoUrl ?? '';
     return Container(
       constraints: const BoxConstraints(minHeight: 66),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
@@ -2019,6 +2104,32 @@ class _PitchPainter extends CustomPainter {
     canvas.drawRect(bottomBox, line);
     canvas.drawRect(topGoal, line);
     canvas.drawRect(bottomGoal, line);
+    final netLine = Paint()
+      ..color = Colors.white.withValues(alpha: .22)
+      ..strokeWidth = .7;
+    for (var index = 1; index < 4; index++) {
+      final x = topGoal.left + topGoal.width * index / 4;
+      canvas.drawLine(
+        Offset(x, topGoal.top),
+        Offset(x, topGoal.bottom),
+        netLine,
+      );
+      canvas.drawLine(
+        Offset(x, bottomGoal.top),
+        Offset(x, bottomGoal.bottom),
+        netLine,
+      );
+    }
+    canvas.drawLine(
+      Offset(topGoal.left, topGoal.top + topGoal.height / 2),
+      Offset(topGoal.right, topGoal.top + topGoal.height / 2),
+      netLine,
+    );
+    canvas.drawLine(
+      Offset(bottomGoal.left, bottomGoal.top + bottomGoal.height / 2),
+      Offset(bottomGoal.right, bottomGoal.top + bottomGoal.height / 2),
+      netLine,
+    );
     canvas.drawCircle(
       Offset(size.width / 2, outer.top + boxHeight * .68),
       2,
@@ -4025,6 +4136,9 @@ class _DetailState extends State<DetailPage>
               MatchLineupView(
                 game: widget.g,
                 lineups: data?['lineups'] as List? ?? const [],
+                source: data?['_provenance'] is Map
+                    ? '${(data!['_provenance'] as Map)['lineups'] ?? ''}'
+                    : '${data?['_source'] ?? ''}',
               ),
               data == null
                   ? unavailable()

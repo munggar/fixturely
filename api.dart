@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'lineup.dart';
+
 String _apiBaseUrl = '';
 
 Future<void> initApiConfig() async {
@@ -644,6 +646,10 @@ Map<String, dynamic> mergeMatchDetailData({
       ? 'utama'
       : 'pelengkap publik';
   merged['_provenance'] = provenance;
+  merged['lineups'] = normalizeLineupTeams(
+    merged['lineups'],
+    source: provenance['lineups'],
+  );
   merged['_verifiedAt'] = DateTime.now().toIso8601String();
   return merged;
 }
@@ -939,6 +945,7 @@ Future<Map<String, dynamic>?> _espnMatchDetail(
       for (final athlete in team['roster'] as List? ?? const []) {
         final player = {
           'player': {
+            'id': athlete['athlete']?['id'],
             'number': athlete['jersey'] ?? '',
             'name': athlete['athlete']?['displayName'] ?? '?',
             'position':
@@ -947,6 +954,9 @@ Future<Map<String, dynamic>?> _espnMatchDetail(
                 athlete['athlete']?['position']?['displayName'] ??
                 '',
             'photo': athlete['athlete']?['headshot']?['href'] ?? '',
+            if (athlete['grid'] != null) 'grid': athlete['grid'],
+            if (athlete['coordinates'] != null)
+              'coordinates': athlete['coordinates'],
           },
         };
         (athlete['starter'] == true ? starters : substitutes).add(player);
