@@ -10,13 +10,18 @@ abstract final class FixturelyTokens {
   static const muted = Color(0xFFB9C5D2);
   static const border = Color(0x334B6070);
 
-  static const lightCanvas = Color(0xFFF2F6F7);
+  // The light theme uses a warm stone and indigo palette. Mint remains the
+  // same brand accent in both themes so navigation and live cues stay familiar.
+  static const lightCanvas = Color(0xFFF5F4F0);
   static const lightSurface = Color(0xFFFFFFFF);
-  static const lightRaisedSurface = Color(0xFFEAF1F2);
-  static const lightInk = Color(0xFF0B1730);
-  static const lightMuted = Color(0xFF5A6B76);
-  static const lightBorder = Color(0xFFD8E4E7);
-  static const lightMint = Color(0xFF176B52);
+  static const lightRaisedSurface = Color(0xFFEEF0F5);
+  static const lightInk = Color(0xFF202942);
+  static const lightMuted = Color(0xFF667085);
+  static const lightBorder = Color(0xFFDCE1EA);
+  static const lightMint = mint;
+  static const lightBlue = Color(0xFF4967B2);
+  static const lightLiveRed = Color(0xFFD94F5C);
+  static const lightGlass = Color(0xE8FFFFFF);
 
   static const radiusControl = 14.0;
   static const radiusCard = 20.0;
@@ -34,10 +39,11 @@ abstract final class FixturelyTokens {
 
 ThemeData fixturelyTheme({required Brightness brightness}) {
   final dark = brightness == Brightness.dark;
-  final active = dark ? FixturelyTokens.mint : FixturelyTokens.lightMint;
+  final active = FixturelyTokens.mint;
   final onSurface = dark ? Colors.white : FixturelyTokens.lightInk;
   final muted = dark ? FixturelyTokens.muted : FixturelyTokens.lightMuted;
   final border = dark ? FixturelyTokens.border : FixturelyTokens.lightBorder;
+  final secondary = dark ? FixturelyTokens.blue : FixturelyTokens.lightBlue;
 
   return ThemeData(
     brightness: brightness,
@@ -46,19 +52,19 @@ ThemeData fixturelyTheme({required Brightness brightness}) {
         ? FixturelyTokens.navy
         : FixturelyTokens.lightCanvas,
     colorScheme: dark
-        ? const ColorScheme.dark(
+        ? ColorScheme.dark(
             primary: FixturelyTokens.mint,
-            secondary: FixturelyTokens.blue,
+            secondary: secondary,
             surface: FixturelyTokens.surface,
             onPrimary: FixturelyTokens.navy,
             onSecondary: FixturelyTokens.navy,
             onSurface: Colors.white,
           )
-        : const ColorScheme.light(
+        : ColorScheme.light(
             primary: FixturelyTokens.lightMint,
-            secondary: Color(0xFF376DA8),
+            secondary: secondary,
             surface: FixturelyTokens.lightSurface,
-            onPrimary: Colors.white,
+            onPrimary: FixturelyTokens.lightInk,
             onSecondary: Colors.white,
             onSurface: FixturelyTokens.lightInk,
           ),
@@ -88,20 +94,21 @@ ThemeData fixturelyTheme({required Brightness brightness}) {
       ),
     ),
     appBarTheme: AppBarTheme(
-      backgroundColor: dark ? Colors.transparent : FixturelyTokens.navy,
-      foregroundColor: Colors.white,
+      backgroundColor: dark ? Colors.transparent : FixturelyTokens.lightSurface,
+      foregroundColor: onSurface,
       elevation: 0,
       centerTitle: false,
-      titleTextStyle: const TextStyle(
+      titleTextStyle: TextStyle(
         fontSize: 21,
         fontWeight: FontWeight.w700,
+        color: onSurface,
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: dark
           ? FixturelyTokens.surface.withValues(alpha: .94)
           : FixturelyTokens.lightSurface.withValues(alpha: .98),
-      indicatorColor: active.withValues(alpha: dark ? .18 : .13),
+      indicatorColor: active.withValues(alpha: dark ? .18 : .48),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return IconThemeData(color: selected ? active : muted, size: 23);
@@ -119,11 +126,11 @@ ThemeData fixturelyTheme({required Brightness brightness}) {
       backgroundColor: dark
           ? FixturelyTokens.surface.withValues(alpha: .48)
           : FixturelyTokens.lightSurface,
-      indicatorColor: active.withValues(alpha: dark ? .18 : .13),
-      selectedIconTheme: IconThemeData(color: active),
+      indicatorColor: active.withValues(alpha: dark ? .18 : .48),
+      selectedIconTheme: IconThemeData(color: dark ? active : onSurface),
       unselectedIconTheme: IconThemeData(color: muted),
       selectedLabelTextStyle: TextStyle(
-        color: active,
+        color: dark ? active : onSurface,
         fontWeight: FontWeight.w700,
       ),
       unselectedLabelTextStyle: TextStyle(color: muted),
@@ -132,14 +139,14 @@ ThemeData fixturelyTheme({required Brightness brightness}) {
       backgroundColor: dark
           ? FixturelyTokens.surface
           : FixturelyTokens.lightSurface,
-      selectedColor: active.withValues(alpha: .18),
+      selectedColor: active.withValues(alpha: dark ? .18 : .42),
       side: BorderSide(color: border),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(FixturelyTokens.radiusControl),
       ),
       labelStyle: TextStyle(color: muted),
       secondaryLabelStyle: TextStyle(
-        color: active,
+        color: dark ? active : onSurface,
         fontWeight: FontWeight.w700,
       ),
     ),

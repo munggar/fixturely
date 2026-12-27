@@ -511,6 +511,42 @@ void main() {
     expect(find.text('Pengaturan'), findsOneWidget);
   });
 
+  test('light theme changes the dark palette and keeps the Fixturely mint', () {
+    final light = fixturelyTheme(brightness: Brightness.light);
+
+    expect(light.scaffoldBackgroundColor, FixturelyTokens.lightCanvas);
+    expect(light.colorScheme.surface, FixturelyTokens.lightSurface);
+    expect(light.colorScheme.onSurface, FixturelyTokens.lightInk);
+    expect(light.colorScheme.secondary, FixturelyTokens.lightBlue);
+    expect(light.colorScheme.primary, FixturelyTokens.mint);
+  });
+
+  testWidgets('floating navigation stays in the reserved bottom footer', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: fixturelyTheme(brightness: Brightness.light),
+        home: Home(initialResult: Result(const [], const [])),
+      ),
+    );
+    await tester.pump();
+
+    final nav = tester.getRect(find.byType(FloatingMatchNavigation));
+    expect(
+      nav.top,
+      greaterThan(700),
+      reason: 'nav=$nav scaffold=${tester.getRect(find.byType(Scaffold))}',
+    );
+    expect(nav.bottom, lessThanOrEqualTo(844));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('liquid navigation fits five tabs at phone and tablet widths', (
     tester,
   ) async {

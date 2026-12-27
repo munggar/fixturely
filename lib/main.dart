@@ -535,18 +535,31 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         false;
     return Backdrop(
       child: Scaffold(
-        extendBody: !wideLayout,
+        // Reserve a real footer lane for the floating glass navigation. The
+        // previous body extension let cards and section headings scroll under it.
+        extendBody: false,
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          backgroundColor: FixturelyTokens.navy.withValues(alpha: .88),
+          backgroundColor: _darkMode
+              ? FixturelyTokens.navy.withValues(alpha: .88)
+              : FixturelyTokens.lightSurface.withValues(alpha: .96),
           title: Semantics(
             label: 'Fixturely',
-            child: Image.asset(
-              'assets/branding/fixturely_wordmark.png',
-              width: 142,
-              height: 48,
-              fit: BoxFit.contain,
-              alignment: Alignment.centerLeft,
+            child: Container(
+              padding: _darkMode
+                  ? EdgeInsets.zero
+                  : const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: BoxDecoration(
+                color: _darkMode ? Colors.transparent : const Color(0xFF34416B),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Image.asset(
+                'assets/branding/fixturely_wordmark.png',
+                width: 142,
+                height: 42,
+                fit: BoxFit.contain,
+                alignment: Alignment.centerLeft,
+              ),
             ),
           ),
           actions: [
@@ -675,7 +688,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                       16,
                                       16,
                                       16,
-                                      112,
+                                      24,
                                     ),
                                     children: body(visibleResult),
                                   );
@@ -710,7 +723,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : SafeArea(
                 top: false,
                 child: Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.fromLTRB(0, 6, 0, 8),
                   child: FloatingMatchNavigation(
                     selectedIndex: tab,
                     liveMatchAvailable: liveMatches,
@@ -737,7 +750,7 @@ class _SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView(
     key: const ValueKey('settings-page'),
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
     children: [
       Text('Pengaturan', style: Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height: 6),
@@ -754,17 +767,25 @@ class _SettingsPage extends StatelessWidget {
             isDarkMode ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
             color: FixturelyTokens.mint,
           ),
-          title: const Text(
+          title: Text(
             'Mode gelap',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           subtitle: Text(
             isDarkMode ? 'Tema gelap sedang aktif' : 'Tema terang sedang aktif',
-            style: const TextStyle(color: Colors.white70),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: .7),
+            ),
           ),
           value: isDarkMode,
           activeTrackColor: FixturelyTokens.mint,
-          activeThumbColor: FixturelyTokens.navy,
+          activeThumbColor: isDarkMode
+              ? FixturelyTokens.navy
+              : FixturelyTokens.lightInk,
           onChanged: onThemeChanged,
         ),
       ),
@@ -776,11 +797,11 @@ class _EmptyFavorites extends StatelessWidget {
   const _EmptyFavorites();
 
   @override
-  Widget build(BuildContext context) => const Glass(
+  Widget build(BuildContext context) => Glass(
     child: Row(
       children: [
-        Icon(Icons.favorite_border_rounded, color: FixturelyTokens.mint),
-        SizedBox(width: 12),
+        const Icon(Icons.favorite_border_rounded, color: FixturelyTokens.mint),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -788,14 +809,17 @@ class _EmptyFavorites extends StatelessWidget {
               Text(
                 'Belum ada tim favorit',
                 style: TextStyle(
-                  color: Colors.white,
+                  color: Theme.of(context).colorScheme.onSurface,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              SizedBox(height: 4),
+              const SizedBox(height: 4),
               Text(
                 'Simpan tim dari detail pertandingan untuk melihat jadwalnya di sini.',
-                style: TextStyle(color: Colors.white70),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: .72),
+                ),
               ),
             ],
           ),
@@ -809,15 +833,18 @@ class _NoFavoriteFixtures extends StatelessWidget {
   const _NoFavoriteFixtures();
 
   @override
-  Widget build(BuildContext context) => const Glass(
+  Widget build(BuildContext context) => Glass(
     child: Row(
       children: [
-        Icon(Icons.event_busy_outlined, color: FixturelyTokens.mint),
-        SizedBox(width: 12),
+        const Icon(Icons.event_busy_outlined, color: FixturelyTokens.mint),
+        const SizedBox(width: 12),
         Expanded(
           child: Text(
             'Belum ada pertandingan tim favorit pada rentang tanggal ini.',
-            style: TextStyle(color: Colors.white70),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: .72),
+            ),
           ),
         ),
       ],

@@ -31,7 +31,7 @@ void main() {
         theme: fixturelyTheme(brightness: Brightness.dark),
         home: Backdrop(
           child: Scaffold(
-            extendBody: true,
+            extendBody: false,
             backgroundColor: Colors.transparent,
             appBar: AppBar(
               backgroundColor: FixturelyTokens.navy.withValues(alpha: .88),
@@ -70,7 +70,7 @@ void main() {
                 ),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                     children: [
                       MatchSections(games: [game], tab: 0, league: null),
                     ],
