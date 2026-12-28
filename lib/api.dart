@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
@@ -12,6 +13,8 @@ final _inFlightJson = <String, Future<dynamic>>{};
 DateTime? _backendCooldownUntil;
 final _publicJsonCache = <String, (DateTime, dynamic)>{};
 final _publicJsonInFlight = <String, Future<dynamic>>{};
+
+dynamic _decodeJsonPayload(String body) => jsonDecode(body);
 
 const _espnLeagues = {
   'PL': 'eng.1',
@@ -269,7 +272,13 @@ Future<dynamic> _sendJson(Uri uri, {http.Client? client}) async {
   }
   dynamic payload;
   try {
-    payload = jsonDecode(response.body);
+    final body = response.body;
+    // Large historical responses can block the first interactive frames on
+    // entry-level phones. Decode them off the UI isolate; keep small payloads
+    // on the fast path to avoid spawning an isolate for every routine request.
+    payload = body.length >= 32 * 1024
+        ? await compute(_decodeJsonPayload, body)
+        : jsonDecode(body);
   } on FormatException {
     payload = null;
   }

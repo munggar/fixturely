@@ -112,7 +112,12 @@ class _FixturelyAppState extends State<FixturelyApp> {
       }
       _setProgress(attempt, .14, 'Mengambil jadwal pertandingan');
       _setProgress(attempt, .16, 'Menghubungi penyedia pertandingan');
-      final range = MatchDateFilter.all.resolve(tab: 0);
+      // Show a useful near-term schedule first. The full two-season archive is
+      // loaded by Home after its first frame so a slow provider cannot hold the
+      // splash screen or make the first interaction feel frozen.
+      final now = jakartaNow();
+      final today = DateTime(now.year, now.month, now.day);
+      final range = (addDays(today, -3), addDays(today, 14));
       final result = await fetchGames(
         range.$1,
         range.$2,
@@ -182,6 +187,7 @@ class _FixturelyAppState extends State<FixturelyApp> {
           )
         : Home(
             initialResult: _initialResult,
+            loadArchiveInBackground: true,
             isDarkMode: _darkMode,
             onThemeChanged: (enabled) => unawaited(_setDarkMode(enabled)),
           ),
@@ -192,10 +198,12 @@ class Home extends StatefulWidget {
   const Home({
     super.key,
     this.initialResult,
+    this.loadArchiveInBackground = false,
     this.isDarkMode = true,
     this.onThemeChanged,
   });
   final Result? initialResult;
+  final bool loadArchiveInBackground;
   final bool isDarkMode;
   final ValueChanged<bool>? onThemeChanged;
 
@@ -219,6 +227,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   String? _activeQueryKey;
   Result? _realtimeResult;
   Result? _retainedResult;
+  bool _archiveLoading = false;
+  bool _archiveFailed = false;
+  int _archiveLoadToken = 0;
 
   bool get _darkMode => _localDarkMode ?? widget.isDarkMode;
 
@@ -231,9 +242,21 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     unawaited(_restoreDateFilterPreference());
     _matchSubscription = matchUpdates.listen((update) {
       if (!mounted || update.key != _activeQueryKey) return;
-      setState(() => _realtimeResult = update.result);
+      setState(() {
+        _realtimeResult = update.result;
+        if (tab == 0 && _dateFilter.preset == MatchDatePreset.all) {
+          _archiveLoading = false;
+          _archiveFailed = false;
+          _retainedResult = update.result;
+        }
+      });
     });
     _startMatchWatch();
+    if (widget.loadArchiveInBackground) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_loadAllDatesArchive());
+      });
+    }
     timer = Timer.periodic(const Duration(seconds: 90), (_) {
       unawaited(_pollAndRefresh());
     });
@@ -282,7 +305,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       );
       if (!mounted || restored.encode() == _dateFilter.encode()) return;
       setState(() {
+        _archiveLoadToken++;
         _dateFilter = restored;
+        _archiveLoading = false;
+        _archiveFailed = false;
         _realtimeResult = null;
         future = load();
       });
@@ -301,7 +327,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> _setDateFilter(MatchDateFilter filter) async {
     if (filter.encode() == _dateFilter.encode()) return;
     setState(() {
+      _archiveLoadToken++;
       _dateFilter = filter;
+      _archiveLoading = false;
+      _archiveFailed = false;
       _realtimeResult = null;
       future = load();
     });
@@ -362,6 +391,51 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     return fetchGames(range.$1, range.$2, force: force);
   }
 
+  Future<void> _loadAllDatesArchive() async {
+    if (tab != 0 || _dateFilter.preset != MatchDatePreset.all) return;
+    final range = MatchDateFilter.all.resolve(tab: 0);
+    final key = gameQueryKey(range.$1, range.$2);
+    if (_activeQueryKey != key) return;
+    final token = ++_archiveLoadToken;
+    setState(() {
+      _archiveLoading = true;
+      _archiveFailed = false;
+    });
+    try {
+      final result = await fetchGames(
+        range.$1,
+        range.$2,
+      ).timeout(const Duration(seconds: 90));
+      if (!mounted) return;
+      if (token != _archiveLoadToken) return;
+      if (tab != 0 ||
+          _dateFilter.preset != MatchDatePreset.all ||
+          _activeQueryKey != key) {
+        setState(() => _archiveLoading = false);
+        return;
+      }
+      final hasData = result.games.isNotEmpty || result.successfulSources > 0;
+      setState(() {
+        _archiveLoading = false;
+        _archiveFailed = !hasData;
+        if (hasData) {
+          _realtimeResult = result;
+          _retainedResult = result;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      if (token != _archiveLoadToken) return;
+      setState(() {
+        _archiveLoading = false;
+        _archiveFailed =
+            tab == 0 &&
+            _dateFilter.preset == MatchDatePreset.all &&
+            _activeQueryKey == key;
+      });
+    }
+  }
+
   void _startMatchWatch() {
     if (tab == 4) {
       unawaited(_feedWatch?.close());
@@ -377,7 +451,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void _selectTab(int index) {
     if (tab == index) return;
     setState(() {
+      _archiveLoadToken++;
       tab = index;
+      _archiveLoading = false;
+      _archiveFailed = false;
       _realtimeResult = null;
       future = load();
     });
@@ -404,6 +481,38 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   List<Widget> body(Result r) => [
+    if (tab == 0 &&
+        _dateFilter.preset == MatchDatePreset.all &&
+        (_archiveLoading || _archiveFailed))
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Glass(
+          child: Row(
+            children: [
+              Icon(
+                _archiveFailed ? Icons.cloud_off_outlined : Icons.sync_rounded,
+                size: 18,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _archiveFailed
+                      ? 'Arsip belum tersedia. Jadwal terbaru tetap ditampilkan.'
+                      : 'Memuat arsip pertandingan di latar belakang…',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              if (_archiveFailed)
+                IconButton(
+                  tooltip: 'Coba muat arsip lagi',
+                  onPressed: () => unawaited(_loadAllDatesArchive()),
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+            ],
+          ),
+        ),
+      ),
     if (r.syncedAt != null)
       Padding(
         padding: const EdgeInsets.only(bottom: 12),

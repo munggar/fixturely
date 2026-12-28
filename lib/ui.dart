@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -890,7 +892,16 @@ class _FloatingMatchNavigationState extends State<FloatingMatchNavigation>
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(31),
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  // Large backdrop blurs are costly on low-end Android GPUs.
+                  // The translucent surface and highlight keep the glass look.
+                  filter: ImageFilter.blur(
+                    sigmaX: defaultTargetPlatform == TargetPlatform.android
+                        ? 1.5
+                        : 16,
+                    sigmaY: defaultTargetPlatform == TargetPlatform.android
+                        ? 1.5
+                        : 16,
+                  ),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final itemWidth = constraints.maxWidth / _labels.length;
@@ -1284,9 +1295,19 @@ class MatchSections extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final matches =
-        games.where((game) => league == null || game.league == league).toList()
-          ..sort((a, b) => b.time.compareTo(a.time));
+    final matches = games
+        .where((game) => league == null || game.league == league)
+        .toList();
+    // Provider and cache results are already newest-first. Sorting each group
+    // again on every rebuild adds avoidable work for large historical ranges.
+    var newestFirst = true;
+    for (var index = 1; index < matches.length; index++) {
+      if (matches[index - 1].time.isBefore(matches[index].time)) {
+        newestFirst = false;
+        break;
+      }
+    }
+    if (!newestFirst) matches.sort((a, b) => b.time.compareTo(a.time));
     final live = matches.where((game) => game.st == St.live).toList();
     final now = jakartaNow();
     final liveToday = live
@@ -1297,8 +1318,9 @@ class MatchSections extends StatelessWidget {
               game.time.day == now.day,
         )
         .toList();
+    final liveTodayKeys = liveToday.map((game) => game.key).toSet();
     final liveOutsideFeatured = live
-        .where((game) => !liveToday.any((featured) => featured.key == game.key))
+        .where((game) => !liveTodayKeys.contains(game.key))
         .toList();
     final upcoming = matches.where((game) => game.st == St.upcoming).toList();
     final finished = matches.where((game) => game.st == St.done).toList();
@@ -1540,6 +1562,7 @@ class _InteractiveMatchStackState extends State<_InteractiveMatchStack>
   Offset _drag = Offset.zero;
   Offset _exitDirection = Offset.zero;
   int _index = 0;
+  int _visibleListCount = 20;
   bool _exiting = false;
   bool _reduceMotion = false;
 
@@ -1565,13 +1588,17 @@ class _InteractiveMatchStackState extends State<_InteractiveMatchStack>
     }
 
     final oldKeys = oldWidget.games.map((game) => game.key).toList();
-    final changed =
-        oldKeys.length != newKeys.length ||
-        !List.generate(
-          oldKeys.length,
-          (i) => oldKeys[i] == newKeys[i],
-        ).every((same) => same);
+    var changed = oldKeys.length != newKeys.length;
+    if (!changed) {
+      for (var index = 0; index < oldKeys.length; index++) {
+        if (oldKeys[index] != newKeys[index]) {
+          changed = true;
+          break;
+        }
+      }
+    }
     if (changed) {
+      _visibleListCount = 20;
       final wasEnded = _index >= oldKeys.length && oldKeys.isNotEmpty;
       final currentKey = wasEnded || oldKeys.isEmpty
           ? null
@@ -1835,22 +1862,41 @@ class _InteractiveMatchStackState extends State<_InteractiveMatchStack>
     );
   }
 
-  Widget _buildList() => Column(
-    key: const ValueKey('normal-match-list'),
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (final game in widget.games)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: MatchCard(
-            game,
-            key: ValueKey('normal:${game.key}'),
-            featured: widget.featured,
-            heroEnabled: widget.heroEnabled,
+  Widget _buildList() {
+    final visibleGames = widget.games.take(_visibleListCount);
+    return Column(
+      key: const ValueKey('normal-match-list'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final game in visibleGames)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: MatchCard(
+              game,
+              key: ValueKey('normal:${game.key}'),
+              featured: widget.featured,
+              heroEnabled: widget.heroEnabled,
+            ),
           ),
-        ),
-    ],
-  );
+        if (widget.games.length > _visibleListCount)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 12),
+            child: OutlinedButton.icon(
+              onPressed: () => setState(() {
+                _visibleListCount = math
+                    .min(widget.games.length, _visibleListCount + 20)
+                    .toInt();
+              }),
+              icon: const Icon(Icons.expand_more_rounded),
+              label: Text(
+                'Muat 20 pertandingan lagi · '
+                '${widget.games.length - _visibleListCount} tersisa',
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 
   Widget _buildStacked() {
     final games = widget.games;

@@ -1,5 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -134,7 +136,12 @@ class MatchDateFilterBar extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
+          // Preserve the glass treatment without a large filter layer on
+          // entry-level Android devices.
+          filter: ImageFilter.blur(
+            sigmaX: defaultTargetPlatform == TargetPlatform.android ? 1 : 7,
+            sigmaY: defaultTargetPlatform == TargetPlatform.android ? 1 : 7,
+          ),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: colors.surface.withValues(alpha: .78),
