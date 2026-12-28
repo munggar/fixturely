@@ -52,7 +52,7 @@ void main() {
     () {
       final now = DateTime(2026, 12, 26, 20);
       expect(MatchDateFilter.all.resolve(tab: 0, now: now), (
-        DateTime(2025, 12, 26),
+        DateTime(2025, 7, 1),
         DateTime(2027, 1, 9),
       ));
       expect(
@@ -81,12 +81,12 @@ void main() {
     },
   );
 
-  test('all dates covers a year of history and the upcoming fortnight', () {
+  test('all dates covers two seasons and the upcoming fortnight', () {
     final range = MatchDateFilter.all.resolve(
       tab: 0,
       now: DateTime(2026, 12, 26, 20),
     );
-    expect(range.$1, DateTime(2025, 12, 26));
+    expect(range.$1, DateTime(2025, 7, 1));
     expect(range.$2, DateTime(2027, 1, 9));
   });
 
