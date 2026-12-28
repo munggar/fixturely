@@ -229,16 +229,40 @@ function upstreamFor(url, env) {
     };
   }
 
+  if (pathname === '/v1/sportsdb/events-season') {
+    const league = searchParams.get('league');
+    const season = searchParams.get('season');
+    const startYear = Number(season?.slice(0, 4));
+    const endYear = Number(season?.slice(5, 9));
+    if (!sportsDbLeagues[league] ||
+        !/^\d{4}-\d{4}$/.test(season ?? '') ||
+        endYear !== startYear + 1) {
+      throw new ProxyError(400, 'Invalid league season.');
+    }
+    return {
+      provider: 'TheSportsDB',
+      url: `https://www.thesportsdb.com/api/v1/json/123/eventsseason.php?id=${sportsDbLeagues[league]}&s=${season}`,
+      headers: {},
+    };
+  }
+
   if (pathname === '/v1/espn/scoreboard') {
     const league = searchParams.get('league');
-    const date = requiredDate(url, 'date');
     if (!Object.values(espnLeagues).includes(league)) {
       throw new ProxyError(400, 'Invalid competition filter.');
     }
-    const compactDate = date.replaceAll('-', '');
+    const year = searchParams.get('year');
+    const date = searchParams.has('date') ? requiredDate(url, 'date') : null;
+    if (year !== null && !/^\d{4}$/.test(year)) {
+      throw new ProxyError(400, 'Invalid ESPN calendar year.');
+    }
+    if (year === null && date === null) {
+      throw new ProxyError(400, 'Missing ESPN calendar date.');
+    }
+    const compactDate = year ?? date.replaceAll('-', '');
     return {
       provider: 'ESPN',
-      url: `https://site.api.espn.com/apis/site/v2/sports/soccer/${league}/scoreboard?dates=${compactDate}`,
+      url: `https://site.api.espn.com/apis/site/v2/sports/soccer/${league}/scoreboard?dates=${compactDate}&limit=500`,
       headers: {},
     };
   }
@@ -665,16 +689,45 @@ async function sportmonksRange(from, to, env) {
 
 async function sportsDbRange(from, to, env) {
   const days = dateSpan(from, to);
-  if (days > 6) return [];
-  const results = await Promise.all(Array.from({ length: days + 1 }, async (_, index) => {
-    const date = new Date(Date.parse(`${from}T00:00:00Z`) + index * 86400000)
-      .toISOString().slice(0, 10);
-    return sportsDbGames(await providerJson(
-      providerRoute('/v1/sportsdb/events', { date }),
-      env,
-    ));
-  }));
-  return results.flat();
+  if (days <= 6) {
+    const results = await Promise.all(Array.from({ length: days + 1 }, async (_, index) => {
+      const date = new Date(Date.parse(`${from}T00:00:00Z`) + index * 86400000)
+        .toISOString().slice(0, 10);
+      return sportsDbGames(await providerJson(
+        providerRoute('/v1/sportsdb/events', { date }),
+        env,
+      ));
+    }));
+    return results.flat();
+  }
+
+  const firstSeason = footballSeasonStartYear(from);
+  const lastSeason = footballSeasonStartYear(to);
+  const requests = [];
+  for (let year = firstSeason; year <= lastSeason; year++) {
+    const season = `${year}-${year + 1}`;
+    for (const league of Object.keys(sportsDbLeagues)) {
+      requests.push(providerJson(providerRoute('/v1/sportsdb/events-season', {
+        league,
+        season,
+      }), env).then(sportsDbGames));
+    }
+  }
+  const seasons = (await Promise.all(requests)).flat();
+  return seasons.filter((game) => isInJakartaDateRange(game.time, from, to));
+}
+
+function footballSeasonStartYear(date) {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  return month >= 7 ? year : year - 1;
+}
+
+function isInJakartaDateRange(timestamp, from, to) {
+  const parsed = Date.parse(timestamp);
+  if (!Number.isFinite(parsed)) return false;
+  const date = new Date(parsed + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return date >= from && date <= to;
 }
 
 async function espnDate(date, env) {
@@ -688,13 +741,31 @@ async function espnDate(date, env) {
   return results.flat();
 }
 
+async function espnRange(from, to, env) {
+  if (from === to) return espnDate(from, env);
+  const firstYear = Number(from.slice(0, 4));
+  const lastYear = Number(to.slice(0, 4));
+  const requests = [];
+  for (let year = firstYear; year <= lastYear; year++) {
+    for (const [league, id] of Object.entries(espnLeagues)) {
+      requests.push(providerJson(providerRoute('/v1/espn/scoreboard', {
+        league: id,
+        year: `${year}`,
+      }), env).then((payload) => espnGames(payload, league)));
+    }
+  }
+  return (await Promise.all(requests))
+    .flat()
+    .filter((game) => isInJakartaDateRange(game.time, from, to));
+}
+
 async function aggregateMatches(from, to, env) {
   const settled = await Promise.allSettled([
     apiFootballRange(from, to, env),
     footballDataRange(from, to, env),
     sportmonksRange(from, to, env),
     sportsDbRange(from, to, env),
-    ...(from === to ? [espnDate(from, env)] : []),
+    espnRange(from, to, env),
   ]);
   const names = ['API-Football', 'Football-Data.org', 'Sportmonks', 'TheSportsDB', 'ESPN'];
   const providerResults = [];
@@ -705,12 +776,8 @@ async function aggregateMatches(from, to, env) {
     const result = settled[index];
     if (result.status === 'fulfilled') {
       providerResults.push(result.value);
-      const sourceWasQueried = index < 3 ||
-        (index === 3 && dateSpan(from, to) <= 6) || index === 4;
-      if (sourceWasQueried) {
-        successfulSources++;
-        availableSources.push(names[index]);
-      }
+      successfulSources++;
+      availableSources.push(names[index]);
     } else {
       providerResults.push([]);
       errors.push(`${names[index]}: ${result.reason?.message ?? 'gagal terhubung'}`);

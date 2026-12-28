@@ -70,6 +70,45 @@ test('forwards the API key only to the provider and returns fixture data', async
   }
 });
 
+test('proxies ESPN full-calendar queries with a high result limit', async () => {
+  globalThis.fetch = async (url) => {
+    const upstream = new URL(url);
+    assert.equal(upstream.hostname, 'site.api.espn.com');
+    assert.equal(upstream.searchParams.get('dates'), '2026');
+    assert.equal(upstream.searchParams.get('limit'), '500');
+    return new Response('{"events":[]}');
+  };
+  try {
+    const response = await worker.fetch(
+      new Request('https://fixturely.example/v1/espn/scoreboard?league=eng.1&year=2026'),
+      { LIMITER: limiter },
+    );
+    assert.equal(response.status, 200);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('proxies TheSportsDB complete league-season schedules', async () => {
+  globalThis.fetch = async (url) => {
+    const upstream = new URL(url);
+    assert.equal(upstream.hostname, 'www.thesportsdb.com');
+    assert.equal(upstream.pathname, '/api/v1/json/123/eventsseason.php');
+    assert.equal(upstream.searchParams.get('id'), '4328');
+    assert.equal(upstream.searchParams.get('s'), '2026-2027');
+    return new Response('{"events":[]}');
+  };
+  try {
+    const response = await worker.fetch(
+      new Request('https://fixturely.example/v1/sportsdb/events-season?league=PL&season=2026-2027'),
+      { LIMITER: limiter },
+    );
+    assert.equal(response.status, 200);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('serves Football-Data crests through a CORS-enabled public image route', async () => {
   const bytes = new Uint8Array([137, 80, 78, 71]);
   globalThis.fetch = async (url) => {
@@ -335,6 +374,66 @@ test('aggregated match endpoint paginates API-Football fixtures', async () => {
     );
     assert.equal(response.status, 200);
     assert.deepEqual(requestedPages, [1, 2]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('wide match ranges include old and recent schedules from open sources', async () => {
+  const from = '2027-07-01';
+  const to = '2027-09-01';
+  globalThis.fetch = async (url) => {
+    const upstream = new URL(url);
+    if (upstream.hostname === 'v3.football.api-sports.io') {
+      return new Response('{"paging":{"current":1,"total":1},"response":[]}');
+    }
+    if (upstream.hostname === 'api.football-data.org') return new Response('{"matches":[]}');
+    if (upstream.hostname === 'api.sportmonks.com') {
+      return new Response('{"data":[],"pagination":{"has_more":false}}');
+    }
+    if (upstream.hostname === 'www.thesportsdb.com') {
+      const events = upstream.searchParams.get('id') === '4328' ? [{
+        idLeague: '4328',
+        strTimestamp: '2027-08-10T12:00:00Z',
+        strHomeTeam: 'Arsenal',
+        strAwayTeam: 'Chelsea',
+        strStatus: 'Finished',
+        intHomeScore: '2',
+        intAwayScore: '1',
+      }] : [];
+      return new Response(JSON.stringify({ events }));
+    }
+    if (upstream.hostname === 'site.api.espn.com') {
+      const events = upstream.pathname.endsWith('/eng.1/scoreboard') ? [{
+        date: '2027-08-20T12:00:00Z',
+        competitions: [{
+          date: '2027-08-20T12:00:00Z',
+          status: { type: { state: 'post', completed: true } },
+          competitors: [
+            { homeAway: 'home', score: '3', team: { displayName: 'Liverpool' } },
+            { homeAway: 'away', score: '0', team: { displayName: 'Everton' } },
+          ],
+        }],
+      }] : [];
+      return new Response(JSON.stringify({ events }));
+    }
+    assert.fail(`Unexpected upstream ${upstream.hostname}`);
+  };
+  try {
+    const response = await worker.fetch(
+      new Request(`https://fixturely.example/v1/matches?from=${from}&to=${to}`),
+      {
+        API_FOOTBALL_API_KEY: 'api-football-secret',
+        FOOTBALL_DATA_API_KEY: 'football-data-secret',
+        SPORTMONKS_API_KEY: 'sportmonks-secret',
+        LIMITER: limiter,
+      },
+    );
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.deepEqual(payload.games.map((game) => game.home), ['Liverpool', 'Arsenal']);
+    assert.ok(payload.availableSources.includes('TheSportsDB'));
+    assert.ok(payload.availableSources.includes('ESPN'));
   } finally {
     globalThis.fetch = originalFetch;
   }

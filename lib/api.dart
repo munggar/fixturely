@@ -10,6 +10,23 @@ import 'match_cache.dart';
 String _apiBaseUrl = '';
 final _inFlightJson = <String, Future<dynamic>>{};
 DateTime? _backendCooldownUntil;
+final _publicJsonCache = <String, (DateTime, dynamic)>{};
+final _publicJsonInFlight = <String, Future<dynamic>>{};
+
+const _espnLeagues = {
+  'PL': 'eng.1',
+  'PD': 'esp.1',
+  'SA': 'ita.1',
+  'BL1': 'ger.1',
+  'FL1': 'fra.1',
+};
+const _sportsDbLeagueIds = {
+  'PL': '4328',
+  'PD': '4335',
+  'SA': '4332',
+  'BL1': '4331',
+  'FL1': '4334',
+};
 
 Duration _retryAfterDuration(String? value, {int fallbackSeconds = 60}) {
   final seconds = int.tryParse(value ?? '');
@@ -268,6 +285,49 @@ Future<dynamic> _sendJson(Uri uri, {http.Client? client}) async {
   throw message;
 }
 
+Future<dynamic> _getOpenFeedJson(
+  Uri uri, {
+  required Duration cacheFor,
+  http.Client? client,
+}) async {
+  if (!const {'site.api.espn.com', 'www.thesportsdb.com'}.contains(uri.host)) {
+    throw const FormatException('Untrusted open match data host.');
+  }
+  final key = uri.toString();
+  final cached = _publicJsonCache[key];
+  if (cached != null && DateTime.now().difference(cached.$1) < cacheFor) {
+    return cached.$2;
+  }
+  final pending = _publicJsonInFlight[key];
+  if (pending != null) return pending;
+
+  final operation = () async {
+    final request =
+        client?.get(uri, headers: const {'Accept': 'application/json'}) ??
+        http.get(uri, headers: const {'Accept': 'application/json'});
+    final response = await request.timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      throw StateError(
+        'Open match source returned HTTP ${response.statusCode}.',
+      );
+    }
+    final payload = jsonDecode(response.body);
+    _publicJsonCache[key] = (DateTime.now(), payload);
+    while (_publicJsonCache.length > 64) {
+      _publicJsonCache.remove(_publicJsonCache.keys.first);
+    }
+    return payload;
+  }();
+  _publicJsonInFlight[key] = operation;
+  try {
+    return await operation;
+  } finally {
+    if (identical(_publicJsonInFlight[key], operation)) {
+      _publicJsonInFlight.remove(key);
+    }
+  }
+}
+
 String? codeBy(dynamic id, int i) {
   for (final e in leagues.entries) {
     final v = [e.value.$2, e.value.$3, e.value.$4];
@@ -319,6 +379,36 @@ St status(String s) {
 
 Future<List<Game>> apiFootball(DateTime day) async {
   final j = await getJson('v1/api-football/fixtures', {'date': ymd(day)});
+  return _apiFootballGames(j);
+}
+
+Future<List<Game>> apiFootballRange(DateTime from, DateTime to) async {
+  final leagueResults = await Future.wait(
+    leagues.entries.map((league) async {
+      final games = <Game>[];
+      var page = 1;
+      while (page <= 100) {
+        final payload = await getJson('v1/api-football/fixtures', {
+          'from': ymd(from),
+          'to': ymd(to),
+          'league': '${league.value.$2}',
+          'page': '$page',
+        });
+        games.addAll(_apiFootballGames(payload));
+        final total = int.tryParse('${payload['paging']?['total'] ?? 1}') ?? 1;
+        if (page >= total) break;
+        if (page == 100) {
+          throw const FormatException('API-Football pagination limit reached.');
+        }
+        page++;
+      }
+      return games;
+    }),
+  );
+  return leagueResults.expand((games) => games).toList();
+}
+
+List<Game> _apiFootballGames(dynamic j) {
   final err = j['errors'];
   if (err is Map && err.isNotEmpty) throw err.values.first;
   final response = j['response'];
@@ -501,6 +591,10 @@ DateTime? _trySportsDbTimestamp(dynamic value) {
 
 Future<List<Game>> sportsDb(DateTime day) async {
   final j = await getJson('v1/sportsdb/events', {'date': ymd(day)});
+  return _sportsDbGames(j);
+}
+
+List<Game> _sportsDbGames(dynamic j) {
   final events = j['events'];
   if (events != null && events is! List) {
     throw const FormatException('TheSportsDB returned invalid events.');
@@ -527,6 +621,177 @@ Future<List<Game>> sportsDb(DateTime day) async {
         homeLogo: teamLogoUrl(m['strHomeTeamBadge'], _apiBaseUrl),
         awayLogo: teamLogoUrl(m['strAwayTeamBadge'], _apiBaseUrl),
         source: 'TheSportsDB',
+      ),
+    );
+  }
+  return games;
+}
+
+Future<List<Game>> openSportsDbRange(
+  DateTime from,
+  DateTime to, {
+  http.Client? client,
+}) async {
+  final requests = <Future<List<Game>?>>[];
+  final daySpan = to.difference(from).inDays;
+  if (daySpan <= 6) {
+    for (var offset = 0; offset <= daySpan; offset++) {
+      final date = addDays(from, offset);
+      final uri = Uri.https(
+        'www.thesportsdb.com',
+        '/api/v1/json/123/eventsday.php',
+        {'d': ymd(date), 's': 'Soccer'},
+      );
+      requests.add(_openSportsDbRequest(uri, client: client));
+    }
+  } else {
+    final firstSeason = _footballSeasonStartYear(from);
+    final lastSeason = _footballSeasonStartYear(to);
+    for (var year = firstSeason; year <= lastSeason; year++) {
+      final season = '$year-${year + 1}';
+      for (final entry in _sportsDbLeagueIds.entries) {
+        final uri = Uri.https(
+          'www.thesportsdb.com',
+          '/api/v1/json/123/eventsseason.php',
+          {'id': entry.value, 's': season},
+        );
+        requests.add(_openSportsDbRequest(uri, client: client));
+      }
+    }
+  }
+
+  final results = await Future.wait(requests);
+  if (results.isNotEmpty && results.every((result) => result == null)) {
+    throw const FormatException('TheSportsDB schedule is unavailable.');
+  }
+  return results
+      .expand((games) => games ?? const <Game>[])
+      .where((game) => _insideMatchRange(game, from, to))
+      .toList();
+}
+
+Future<List<Game>?> _openSportsDbRequest(Uri uri, {http.Client? client}) async {
+  try {
+    final payload = await _getOpenFeedJson(
+      uri,
+      cacheFor: const Duration(minutes: 10),
+      client: client,
+    );
+    return _sportsDbGames(payload);
+  } catch (_) {
+    return null;
+  }
+}
+
+int _footballSeasonStartYear(DateTime date) =>
+    date.month >= 7 ? date.year : date.year - 1;
+
+Future<List<Game>> openEspnRange(
+  DateTime from,
+  DateTime to, {
+  http.Client? client,
+}) async {
+  final requests = <Future<List<Game>?>>[];
+  for (var year = from.year; year <= to.year; year++) {
+    for (final entry in _espnLeagues.entries) {
+      final dateParameter = from == to
+          ? ymd(from).replaceAll('-', '')
+          : '$year';
+      final uri = Uri.https(
+        'site.api.espn.com',
+        '/apis/site/v2/sports/soccer/${entry.value}/scoreboard',
+        {'dates': dateParameter, 'limit': '500'},
+      );
+      requests.add(_openEspnRequest(uri, entry.key, client: client));
+    }
+  }
+  final results = await Future.wait(requests);
+  if (results.isNotEmpty && results.every((games) => games == null)) {
+    throw const FormatException('ESPN schedule is unavailable.');
+  }
+  return results
+      .expand((games) => games ?? const <Game>[])
+      .where((game) => _insideMatchRange(game, from, to))
+      .toList();
+}
+
+bool _insideMatchRange(Game game, DateTime from, DateTime to) {
+  final day = DateTime(game.time.year, game.time.month, game.time.day);
+  final first = DateTime(from.year, from.month, from.day);
+  final last = DateTime(to.year, to.month, to.day);
+  return !day.isBefore(first) && !day.isAfter(last);
+}
+
+Future<List<Game>?> _openEspnRequest(
+  Uri uri,
+  String league, {
+  http.Client? client,
+}) async {
+  try {
+    final payload = await _getOpenFeedJson(
+      uri,
+      cacheFor: const Duration(minutes: 2),
+      client: client,
+    );
+    return _espnGames(payload, league);
+  } catch (_) {
+    return null;
+  }
+}
+
+List<Game> _espnGames(dynamic payload, String league) {
+  final events = payload is Map ? payload['events'] : null;
+  if (events is! List) {
+    throw const FormatException('ESPN returned invalid scoreboard data.');
+  }
+  final games = <Game>[];
+  for (final event in events) {
+    if (event is! Map) continue;
+    final competitions = event['competitions'] as List? ?? const [];
+    if (competitions.isEmpty) continue;
+    final competition = competitions.first;
+    if (competition is! Map) continue;
+    final competitors = competition['competitors'] as List? ?? const [];
+    Map? home;
+    Map? away;
+    for (final competitor in competitors) {
+      if (competitor is! Map) continue;
+      if (competitor['homeAway'] == 'home') home = competitor;
+      if (competitor['homeAway'] == 'away') away = competitor;
+    }
+    final kickoff = parseProviderTime(event['date'] ?? competition['date']);
+    final homeTeam = home?['team'];
+    final awayTeam = away?['team'];
+    if (kickoff == null ||
+        home == null ||
+        away == null ||
+        homeTeam is! Map ||
+        awayTeam is! Map ||
+        homeTeam['displayName'] == null ||
+        awayTeam['displayName'] == null) {
+      continue;
+    }
+    final type = competition['status']?['type'];
+    final rawState = '${type is Map ? type['state'] ?? '' : ''}'.toLowerCase();
+    final matchStatus = type is Map && type['completed'] == true
+        ? 'FINISHED'
+        : rawState == 'in'
+        ? 'LIVE'
+        : rawState == 'post'
+        ? 'FINISHED'
+        : 'SCHEDULED';
+    games.add(
+      Game(
+        league,
+        kickoff,
+        '${homeTeam['displayName']}',
+        '${awayTeam['displayName']}',
+        status(matchStatus),
+        hg: int.tryParse('${home['score'] ?? ''}'),
+        ag: int.tryParse('${away['score'] ?? ''}'),
+        homeLogo: teamLogoUrl(homeTeam['logo'], _apiBaseUrl),
+        awayLogo: teamLogoUrl(awayTeam['logo'], _apiBaseUrl),
+        source: 'ESPN',
       ),
     );
   }
@@ -922,11 +1187,20 @@ Future<Result> _downloadGames(
     return _downloadSingleRange(from, to, onProgress: onProgress);
   }
   final chunks = <Result>[];
+  final ranges = <(DateTime, DateTime)>[];
   var cursor = from;
   while (!cursor.isAfter(to)) {
     final last = addDays(cursor, 365).isAfter(to) ? to : addDays(cursor, 365);
-    chunks.add(await _downloadSingleRange(cursor, last));
+    ranges.add((cursor, last));
     cursor = addDays(last, 1);
+  }
+  for (var start = 0; start < ranges.length; start += 2) {
+    final batch = ranges.skip(start).take(2);
+    chunks.addAll(
+      await Future.wait(
+        batch.map((range) => _downloadSingleRange(range.$1, range.$2)),
+      ),
+    );
   }
   final games = mergeProviderGames(
     [for (final chunk in chunks) chunk.games],
@@ -965,7 +1239,11 @@ Future<Result> _downloadSingleRange(
     if (payload is! Map) {
       throw const FormatException('Backend returned invalid match data.');
     }
-    final result = _decodeResult(Map<String, dynamic>.from(payload));
+    final result = await _supplementOpenSources(
+      _decodeResult(Map<String, dynamic>.from(payload)),
+      from,
+      to,
+    );
     onProgress?.call(1, 1, 'backend');
     return result;
   } catch (error) {
@@ -980,6 +1258,50 @@ Future<Result> _downloadSingleRange(
   }
 }
 
+Future<Result> _supplementOpenSources(
+  Result result,
+  DateTime from,
+  DateTime to,
+) async {
+  final additions = <List<Game>>[];
+  final errors = [...result.errors];
+  final sources = [...result.availableSources];
+  final originalErrorCount = errors.length;
+  final originalSourceCount = sources.length;
+  var successfulSources = result.successfulSources;
+
+  Future<void> addSource(
+    String name,
+    Future<List<Game>> Function() fetch,
+  ) async {
+    if (sources.contains(name)) return;
+    try {
+      additions.add(await fetch());
+      sources.add(name);
+      successfulSources++;
+    } catch (_) {
+      errors.add('$name: sumber data sedang tidak tersedia');
+    }
+  }
+
+  await Future.wait([
+    addSource('TheSportsDB', () => openSportsDbRange(from, to)),
+    addSource('ESPN', () => openEspnRange(from, to)),
+  ]);
+  if (errors.length == originalErrorCount &&
+      sources.length == originalSourceCount) {
+    return result;
+  }
+  return Result(
+    mergeProviderGames([result.games, ...additions], from: from, to: to),
+    errors.toSet().toList(),
+    successfulSources: successfulSources,
+    availableSources: sources.toSet().toList(),
+    syncedAt: result.syncedAt ?? DateTime.now(),
+    cacheState: result.cacheState,
+  );
+}
+
 Future<Result> _downloadLegacyProviders(
   DateTime from,
   DateTime to, {
@@ -989,7 +1311,7 @@ Future<Result> _downloadLegacyProviders(
   final availableSources = <String>[];
   var successfulSources = 0;
   var completedSources = 0;
-  const sourceCount = 4;
+  const sourceCount = 5;
   Future<List<Game>> safe(String name, Future<List<Game>> Function() f) async {
     try {
       final games = await f();
@@ -1005,15 +1327,14 @@ Future<Result> _downloadLegacyProviders(
     }
   }
 
-  // API-Football hanya untuk satu tanggal (hari ini bila rentang) agar hemat kuota
-  final now = jakartaNow();
-  final day = from == to ? from : DateTime(now.year, now.month, now.day);
-  // Urutan = prioritas data
+  // Provider utama tetap diutamakan. ESPN dan TheSportsDB melengkapi rentang
+  // luas ketika endpoint agregasi Worker lama belum mengembalikan keduanya.
   final lists = await Future.wait([
-    safe('API-Football', () => apiFootball(day)),
+    safe('API-Football', () => apiFootballRange(from, to)),
     safe('Football-Data', () => footballData(from, to)),
     safe('Sportmonks', () => sportmonks(from, to)),
-    safe('TheSportsDB', () => sportsDb(day)),
+    safe('TheSportsDB', () => openSportsDbRange(from, to)),
+    safe('ESPN', () => openEspnRange(from, to)),
   ]);
   final all = mergeProviderGames(lists, from: from, to: to);
   final res = Result(
@@ -1308,14 +1629,6 @@ Future<Map<String, dynamic>?> _sportsDbMatchDetail(
 
 int _elapsed(Map<String, dynamic> event) =>
     int.tryParse(_string(event['time']?['elapsed'])) ?? 999;
-
-const _espnLeagues = {
-  'PL': 'eng.1',
-  'PD': 'esp.1',
-  'SA': 'ita.1',
-  'BL1': 'ger.1',
-  'FL1': 'fra.1',
-};
 
 Future<Map<String, dynamic>?> _espnMatchDetail(
   Game game,

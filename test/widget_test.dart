@@ -51,6 +51,10 @@ void main() {
     'date filter presets and custom ranges resolve in Jakarta calendar days',
     () {
       final now = DateTime(2026, 12, 26, 20);
+      expect(MatchDateFilter.all.resolve(tab: 0, now: now), (
+        DateTime(2025, 12, 26),
+        DateTime(2027, 1, 9),
+      ));
       expect(
         const MatchDateFilter(MatchDatePreset.today).resolve(tab: 0, now: now),
         (DateTime(2026, 12, 26), DateTime(2026, 12, 26)),
@@ -74,6 +78,114 @@ void main() {
         DateTime(2026, 12, 28),
       ));
       expect(MatchDateFilter.decode(custom.encode()).encode(), custom.encode());
+    },
+  );
+
+  test('all dates covers a year of history and the upcoming fortnight', () {
+    final range = MatchDateFilter.all.resolve(
+      tab: 0,
+      now: DateTime(2026, 12, 26, 20),
+    );
+    expect(range.$1, DateTime(2025, 12, 26));
+    expect(range.$2, DateTime(2027, 1, 9));
+  });
+
+  test(
+    'open ESPN schedule loads both calendar years for a wide range',
+    () async {
+      final requests = <Uri>[];
+      final client = MockClient((request) async {
+        requests.add(request.url);
+        final year = request.url.queryParameters['dates'];
+        Map<String, dynamic> fixture(String date) => {
+          'date': date,
+          'competitions': [
+            {
+              'status': {
+                'type': {'state': 'post', 'completed': true},
+              },
+              'competitors': [
+                {
+                  'homeAway': 'home',
+                  'score': '2',
+                  'team': {'displayName': 'Arsenal'},
+                },
+                {
+                  'homeAway': 'away',
+                  'score': '1',
+                  'team': {'displayName': 'Chelsea'},
+                },
+              ],
+            },
+          ],
+        };
+        final events = request.url.path.endsWith('/eng.1/scoreboard')
+            ? [
+                fixture(
+                  year == '2027'
+                      ? '2027-12-31T12:00:00Z'
+                      : '2028-01-01T12:00:00Z',
+                ),
+                if (year == '2027') fixture('2027-01-01T12:00:00Z'),
+              ]
+            : <Map<String, dynamic>>[];
+        return http.Response(jsonEncode({'events': events}), 200);
+      });
+
+      final games = await openEspnRange(
+        DateTime(2027, 12, 30),
+        DateTime(2028, 1, 2),
+        client: client,
+      );
+
+      expect(requests, hasLength(10));
+      expect(
+        requests.map((request) => request.queryParameters['dates']).toSet(),
+        {'2027', '2028'},
+      );
+      expect(games, hasLength(2));
+      expect(games.map((game) => game.home).toSet(), {'Arsenal'});
+    },
+  );
+
+  test(
+    'open TheSportsDB schedule loads a full season, not only today',
+    () async {
+      final requests = <Uri>[];
+      final client = MockClient((request) async {
+        requests.add(request.url);
+        final events = request.url.queryParameters['id'] == '4328'
+            ? [
+                {
+                  'idLeague': '4328',
+                  'strTimestamp': '2028-01-06T12:00:00Z',
+                  'strHomeTeam': 'Arsenal',
+                  'strAwayTeam': 'Chelsea',
+                  'strStatus': 'Finished',
+                  'intHomeScore': '2',
+                  'intAwayScore': '0',
+                },
+              ]
+            : <Map<String, dynamic>>[];
+        return http.Response(jsonEncode({'events': events}), 200);
+      });
+
+      final games = await openSportsDbRange(
+        DateTime(2027, 12, 26),
+        DateTime(2028, 1, 26),
+        client: client,
+      );
+
+      expect(requests, hasLength(5));
+      expect(
+        requests.every((request) => request.path.endsWith('eventsseason.php')),
+        isTrue,
+      );
+      expect(requests.map((request) => request.queryParameters['s']).toSet(), {
+        '2027-2028',
+      });
+      expect(games, hasLength(1));
+      expect(games.single.ag, 0);
     },
   );
 

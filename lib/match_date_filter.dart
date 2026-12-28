@@ -37,13 +37,10 @@ class MatchDateFilter {
     final today = DateTime(current.year, current.month, current.day);
     switch (preset) {
       case MatchDatePreset.all:
-        // Current season to the upcoming fortnight; leagues differ in their
-        // historic API entitlements, so this is the widest practical default.
-        final seasonStart = DateTime(
-          today.month >= 7 ? today.year : today.year - 1,
-          7,
-        );
-        return (seasonStart, addDays(today, 14));
+        // Cover the maximum one-year window supported by the structured
+        // providers, plus the upcoming fortnight. The fetcher splits this
+        // into provider-safe ranges when the combined span exceeds a year.
+        return (addDays(today, -365), addDays(today, 14));
       case MatchDatePreset.today:
         return (today, today);
       case MatchDatePreset.yesterday:
