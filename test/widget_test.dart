@@ -12,6 +12,7 @@ import 'package:fixturely/main.dart';
 import 'package:fixturely/match_cache.dart';
 import 'package:fixturely/match_date_filter.dart';
 import 'package:fixturely/notif.dart';
+import 'package:fixturely/team_logo_catalog.dart';
 import 'package:fixturely/theme.dart';
 import 'package:fixturely/ui.dart';
 
@@ -26,6 +27,25 @@ void main() {
   test('format date as yyyy-mm-dd', () {
     expect(ymd(DateTime(2026, 1, 5)), '2026-01-05');
   });
+
+  test(
+    'logo fallback catalog resolves teams across all five leagues',
+    () async {
+      for (final club in [
+        ('PL', 'Bournemouth'),
+        ('PD', 'Barcelona'),
+        ('SA', 'Inter Milan'),
+        ('BL1', 'Bayern Munich'),
+        ('FL1', 'Paris Saint-Germain'),
+      ]) {
+        expect(
+          await TeamLogoCatalog.find(club.$1, club.$2),
+          startsWith('https://a.espncdn.com/i/teamlogos/soccer/'),
+          reason: '${club.$2} should have a fast local catalog lookup.',
+        );
+      }
+    },
+  );
 
   test(
     'date filter presets and custom ranges resolve in Jakarta calendar days',

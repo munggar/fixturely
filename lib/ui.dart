@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'lineup.dart';
 import 'notif.dart';
+import 'team_logo_catalog.dart';
 import 'theme.dart';
 
 const mint = FixturelyTokens.mint;
@@ -106,30 +107,14 @@ class StartupScreen extends StatelessWidget {
                             child: Transform.scale(scale: scale, child: child),
                           ),
                           child: Center(
-                            child: Container(
-                              padding:
-                                  Theme.of(context).brightness ==
-                                      Brightness.dark
-                                  ? EdgeInsets.zero
-                                  : const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 4,
-                                    ),
-                              decoration: BoxDecoration(
-                                color:
-                                    Theme.of(context).brightness ==
-                                        Brightness.dark
-                                    ? Colors.transparent
-                                    : const Color(0xFF34416B),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Image.asset(
-                                'assets/branding/fixturely_wordmark.png',
-                                width: logoWidth,
-                                height: logoWidth / 3,
-                                fit: BoxFit.contain,
-                                semanticLabel: 'Fixturely',
-                              ),
+                            child: Image.asset(
+                              Theme.of(context).brightness == Brightness.dark
+                                  ? 'assets/branding/fixturely_wordmark.png'
+                                  : 'assets/branding/fixturely_wordmark_light.png',
+                              width: logoWidth,
+                              height: logoWidth / 3,
+                              fit: BoxFit.contain,
+                              semanticLabel: 'Fixturely',
                             ),
                           ),
                         ),
@@ -303,34 +288,65 @@ class TeamBadge extends StatelessWidget {
         ),
       ),
     );
-    Widget networkLogo(String url) => Image.network(
-      url,
-      fit: BoxFit.contain,
-      width: size,
-      height: size,
-      gaplessPlayback: true,
-      webHtmlElementStrategy: WebHtmlElementStrategy.never,
-      errorBuilder: (context, error, stackTrace) {
+    late Widget Function() catalogLogo;
+    Widget networkLogo(String url, {required bool isCatalogFallback}) {
+      final uri = Uri.tryParse(url);
+      final isEspnLogo = uri?.host == 'a.espncdn.com';
+      final decodeSize = (size * MediaQuery.devicePixelRatioOf(context))
+          .round()
+          .clamp(48, 256)
+          .toInt();
+      return Image.network(
+        url,
+        fit: BoxFit.contain,
+        width: size,
+        height: size,
+        cacheWidth: decodeSize,
+        cacheHeight: decodeSize,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+        webHtmlElementStrategy: isEspnLogo
+            ? WebHtmlElementStrategy.fallback
+            : WebHtmlElementStrategy.never,
+        errorBuilder: (context, error, stackTrace) {
+          return isCatalogFallback ? fallback : catalogLogo();
+        },
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded) return child;
+          return AnimatedSwitcher(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: frame == null
+                ? _LogoSkeleton(key: const ValueKey('logo-loading'), size: size)
+                : KeyedSubtree(key: const ValueKey('team-logo'), child: child),
+          );
+        },
+      );
+    }
+
+    catalogLogo = () => FutureBuilder<String?>(
+      future: TeamLogoCatalog.find(game.league, team),
+      builder: (context, snapshot) {
+        final url = snapshot.data;
+        if (url != null) {
+          return networkLogo(url, isCatalogFallback: true);
+        }
+        if (snapshot.connectionState != ConnectionState.done) {
+          return _LogoSkeleton(size: size);
+        }
         return fallback;
       },
-      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded) return child;
-        return AnimatedSwitcher(
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 180),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          child: frame == null
-              ? _LogoSkeleton(key: const ValueKey('logo-loading'), size: size)
-              : KeyedSubtree(key: const ValueKey('team-logo'), child: child),
-        );
-      },
     );
+
     final badge = SizedBox(
       width: size,
       height: size,
-      child: logoUrl == null ? fallback : networkLogo(logoUrl!),
+      child: logoUrl == null
+          ? catalogLogo()
+          : networkLogo(logoUrl!, isCatalogFallback: false),
     );
     return Semantics(
       label: '$team logo',

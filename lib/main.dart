@@ -545,21 +545,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               : FixturelyTokens.lightSurface.withValues(alpha: .96),
           title: Semantics(
             label: 'Fixturely',
-            child: Container(
-              padding: _darkMode
-                  ? EdgeInsets.zero
-                  : const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                color: _darkMode ? Colors.transparent : const Color(0xFF34416B),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Image.asset(
-                'assets/branding/fixturely_wordmark.png',
-                width: 142,
-                height: 42,
-                fit: BoxFit.contain,
-                alignment: Alignment.centerLeft,
-              ),
+            child: Image.asset(
+              _darkMode
+                  ? 'assets/branding/fixturely_wordmark.png'
+                  : 'assets/branding/fixturely_wordmark_light.png',
+              width: 142,
+              height: 42,
+              fit: BoxFit.contain,
+              alignment: Alignment.centerLeft,
             ),
           ),
           actions: [

@@ -1,0 +1,845 @@
+{
+  "teams": [
+    {
+      "league": "eng.1",
+      "aliases": [
+        "AFC Bournemouth",
+        "Bournemouth",
+        "BOU"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/349.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Arsenal",
+        "Gunners",
+        "ARS"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/359.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Aston Villa",
+        "AVL"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/362.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Brentford",
+        "BRE"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/337.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Brighton & Hove Albion",
+        "Seagulls",
+        "Brighton",
+        "BHA",
+        "Brighton and Hove Albion"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/331.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Chelsea",
+        "Blues",
+        "CHE"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/363.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Coventry City",
+        "Sky Blues",
+        "Coventry",
+        "COV"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/388.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Crystal Palace",
+        "Eagles",
+        "C Palace",
+        "CRY",
+        "Palace"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/384.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Everton",
+        "Toffees",
+        "EVE"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/368.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Fulham",
+        "FUL"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/370.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Hull City",
+        "Tigers",
+        "Hull",
+        "HUL"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/306.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Ipswich Town",
+        "Tractor Boys",
+        "Ipswich",
+        "IPS"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/373.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Leeds United",
+        "Leeds",
+        "LEE"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/357.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Liverpool",
+        "Reds",
+        "LIV"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/364.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Manchester City",
+        "Sky Blues",
+        "Man City",
+        "MNC"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/382.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Manchester United",
+        "Red Devils",
+        "Man Utd",
+        "MAN"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/360.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Newcastle United",
+        "Magpies/Toon",
+        "Newcastle",
+        "NEW"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/361.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Nottingham Forest",
+        "Nottingham F.",
+        "Nottm Forest",
+        "NFO",
+        "Nott'm Forest"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/393.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Sunderland",
+        "Black Cats/Wearsiders",
+        "SUN"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/366.png"
+    },
+    {
+      "league": "eng.1",
+      "aliases": [
+        "Tottenham Hotspur",
+        "Spurs",
+        "TOT",
+        "Tottenham"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/367.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Alavés",
+        "ALA",
+        "Alaves",
+        "Deportivo Alaves",
+        "Deportivo Alavés"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/96.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Athletic Club",
+        "Athletic",
+        "ATH",
+        "Athletic Bilbao"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/93.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Atlético Madrid",
+        "Atlético",
+        "ATM",
+        "Atletico Madrid"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/1068.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Barcelona",
+        "Barça",
+        "BAR",
+        "FC Barcelona"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/83.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Celta Vigo",
+        "CEL",
+        "Celta de Vigo"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/85.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Deportivo",
+        "DEP"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/90.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Elche",
+        "ELC"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/3751.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Espanyol",
+        "ESP",
+        "RCD Espanyol"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/88.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Getafe",
+        "GET"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/2922.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Levante",
+        "LEV"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/1538.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Málaga",
+        "MCF"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/99.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Osasuna",
+        "OSA"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/97.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Racing Santander",
+        "Racing",
+        "RAC"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/87.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Rayo Vallecano",
+        "Rayo",
+        "RAY"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/101.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Real Betis",
+        "Betis",
+        "BET"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/244.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Real Madrid",
+        "RMA"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/86.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Real Sociedad",
+        "RSO",
+        "Sociedad"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/89.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Sevilla",
+        "SEV"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/243.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Valencia",
+        "VAL"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/94.png"
+    },
+    {
+      "league": "esp.1",
+      "aliases": [
+        "Villarreal",
+        "VIL",
+        "Villarreal CF"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/102.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "AC Milan",
+        "Milan",
+        "MIL"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/103.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "AS Roma",
+        "ROMA",
+        "Roma"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/104.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Atalanta",
+        "ATA"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/105.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Bologna",
+        "BOL"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/107.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Cagliari",
+        "CAG"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/2925.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Como",
+        "COMO"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/2572.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Fiorentina",
+        "FIO"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/109.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Frosinone",
+        "FRO"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/4057.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Genoa",
+        "GEN"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/3263.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Internazionale",
+        "Inter Milan",
+        "INT",
+        "Inter"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/110.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Juventus",
+        "JUV",
+        "Juve"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/111.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Lazio",
+        "LAZ"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/112.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Lecce",
+        "LEC"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/113.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Monza",
+        "MON"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/4007.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Napoli",
+        "NAP",
+        "SSC Napoli"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/114.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Parma",
+        "PAR"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/115.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Sassuolo",
+        "SAS"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/3997.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Torino",
+        "TOR"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/239.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Udinese",
+        "UDI"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/118.png"
+    },
+    {
+      "league": "ita.1",
+      "aliases": [
+        "Venezia",
+        "VEN"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/17530.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "1. FC Union Berlin",
+        "Union Berlin",
+        "FCU"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/598.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "Bayer Leverkusen",
+        "Leverkusen",
+        "B04"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/131.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "Bayern Munich",
+        "Bayern",
+        "MUN"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/132.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "Borussia Dortmund",
+        "Dortmund",
+        "DOR"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/124.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "Borussia Mönchengladbach",
+        "Gladbach",
+        "BMG"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/268.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "Eintracht Frankfurt",
+        "Frankfurt",
+        "SGE"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/125.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "FC Augsburg",
+        "Augsburg",
+        "FCA"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/3841.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "FC Cologne",
+        "Cologne",
+        "KOE"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/122.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "Hamburg SV",
+        "Hamburg",
+        "HSV"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/127.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "Mainz",
+        "M05"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/2950.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "RB Leipzig",
+        "RBL",
+        "Leipzig"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/11420.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "SC Freiburg",
+        "Freiburg",
+        "SCF"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/126.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "SC Paderborn 07",
+        "Paderborn",
+        "SCP"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/3307.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "SV Elversberg",
+        "Elversberg",
+        "ELV"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/10388.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "Schalke 04",
+        "Schalke",
+        "S04"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/133.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "TSG Hoffenheim",
+        "Hoffenheim",
+        "TSG"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/7911.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "VfB Stuttgart",
+        "Stuttgart",
+        "VFB"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/134.png"
+    },
+    {
+      "league": "ger.1",
+      "aliases": [
+        "Werder Bremen",
+        "Bremen",
+        "SVW"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/137.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "AJ Auxerre",
+        "Auxerre",
+        "AUX"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/172.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "AS Monaco",
+        "Monaco",
+        "MON"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/174.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Angers",
+        "ANG"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/7868.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Brest",
+        "BRE"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/6997.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Le Havre AC",
+        "HAC"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/3236.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Le Mans",
+        "MNS"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/2697.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Lens",
+        "RCL"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/175.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Lille",
+        "LILL"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/166.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Lorient",
+        "LOR"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/273.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Lyon",
+        "LYON"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/167.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Marseille",
+        "OLM"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/176.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Nice",
+        "NICE"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/2502.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Paris FC",
+        "PAR"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/6851.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Paris Saint-Germain",
+        "PSG",
+        "Paris SG"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/160.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Stade Rennais",
+        "Rennes",
+        "REN"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/169.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Strasbourg",
+        "STR"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/180.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Toulouse",
+        "TOU"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/179.png"
+    },
+    {
+      "league": "fra.1",
+      "aliases": [
+        "Troyes",
+        "TRY"
+      ],
+      "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/170.png"
+    }
+  ]
+}

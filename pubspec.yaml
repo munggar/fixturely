@@ -68,6 +68,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/app_config.json
+    - assets/team_logo_fallbacks.json
     - assets/branding/
 
 flutter_launcher_icons:
