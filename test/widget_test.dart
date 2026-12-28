@@ -1045,10 +1045,32 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.bySemanticsLabel('Fixturely'), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
-    expect(tester.getSize(find.byType(Image)).width, 156);
+    expect(tester.getSize(find.byType(Image)).width, 132);
     expect(find.byType(SingleChildScrollView), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.text('42%'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('startup wordmark scales down on a narrow viewport', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(240, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StartupScreen(
+          progress: .5,
+          message: 'Memuat pertandingan',
+          failed: false,
+          onRetry: () {},
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.getSize(find.byType(Image)).width, closeTo(105.6, .1));
     expect(tester.takeException(), isNull);
   });
 

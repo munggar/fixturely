@@ -79,7 +79,7 @@ class StartupScreen extends StatelessWidget {
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final logoWidth = math.min(156.0, constraints.maxWidth - 40);
+              final logoWidth = math.min(132.0, constraints.maxWidth * .44);
               final sectionGap = constraints.maxHeight < 520 ? 16.0 : 22.0;
               return Center(
                 child: ConstrainedBox(
